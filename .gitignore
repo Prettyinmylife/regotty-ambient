@@ -1,0 +1,11 @@
+# instrument recordings (downloaded by `python -m ambient kutuphane`, ~2 GB) and everything made locally
+/kutuphane/
+/cikti/
+/yayin_paketleri/
+/.gecici/
+/ayarlar.json
+.venv/
+__pycache__/
+*.pyc
+web/node_modules/
+*.log

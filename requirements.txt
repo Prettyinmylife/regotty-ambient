@@ -1,0 +1,11 @@
+# regotty-ambient: Python 3.10+ (tested on 3.11)
+numpy>=1.26
+scipy>=1.11
+librosa>=0.10.2
+soundfile>=0.12
+soxr>=0.3.7
+pyloudnorm>=0.1.1
+pedalboard>=0.9.8
+mido>=1.3
+requests>=2.31
+Pillow>=10.1

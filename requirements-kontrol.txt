@@ -1,0 +1,6 @@
+# Optional, heavy (PyTorch): second opinions on a finished piece. Without them the decoder-comb test still runs.
+#   SONICS (MIT): a detector trained on Suno / Udio against real songs
+#   Audiobox Aesthetics (Meta, CC-BY 4.0): production quality / enjoyment scores 1-10
+torch
+audiobox_aesthetics
+git+https://github.com/awsaf49/sonics.git
