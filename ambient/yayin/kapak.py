@@ -1,9 +1,11 @@
 """An original 3000x3000 cover for a release: drawn here, no outside image.
 
-Store art must be yours to use -- pictures found online belong to their makers, so the release package draws its own: a palette, simple geometry and a print grain picked by a seed taken from the
-title and the artist, so the same release always gets the same cover. The only words on it are the release title and
-the artist name, exactly as in the metadata (the stores reject other text, logos, URLs).
-    python ambient/yayin/kapak.py --baslik "TITLE" --sanatci "ARTIST" --cikti kapak.jpg [--stil a|b|c|d|e]
+Store art must be yours to use -- pictures found online belong to their makers, so the release package draws its own:
+a seed taken from the title and the artist picks everything, so the same release always gets the same cover. Styles
+a-c are graphic (a palette, simple geometry, print grain); d is a painted landscape (sky, light, misty ridges, pines,
+sometimes a lake), f the same as a dream (for Rüya pieces), e deep space. The only words on it are the release title
+and the artist name, exactly as in the metadata (the stores reject other text, logos, URLs).
+    python ambient/yayin/kapak.py --baslik "TITLE" --sanatci "ARTIST" --cikti kapak.jpg [--stil a|b|c|d|e|f]
 Fonts: Bahnschrift / Segoe UI on Windows; on other systems the nearest found (Helvetica / Arial / DejaVu / Liberation),
 else Pillow's own.
 """
@@ -14,6 +16,7 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from scipy.ndimage import gaussian_filter
 
 N = 3000
 FONT_KLASORLERI = [Path("C:/Windows/Fonts"), Path.home() / "AppData/Local/Microsoft/Windows/Fonts",
@@ -26,7 +29,9 @@ YERINE = {"bahnschrift.ttf": ["bahnschrift.ttf", "HelveticaNeue.ttc", "Helvetica
           "seguisb.ttf": ["seguisb.ttf", "HelveticaNeue.ttc", "Helvetica.ttc", "Arial.ttf", "arial.ttf", "DejaVuSans.ttf",
                           "LiberationSans-Regular.ttf"],
           "segoeuil.ttf": ["segoeuil.ttf", "HelveticaNeue.ttc", "Helvetica.ttc", "Arial.ttf", "arial.ttf",
-                           "DejaVuSans-ExtraLight.ttf", "DejaVuSans.ttf", "LiberationSans-Regular.ttf"]}
+                           "DejaVuSans-ExtraLight.ttf", "DejaVuSans.ttf", "LiberationSans-Regular.ttf"],
+          "segoeuisl.ttf": ["segoeuisl.ttf", "segoeuil.ttf", "HelveticaNeue.ttc", "Helvetica.ttc", "Arial.ttf",
+                            "arial.ttf", "DejaVuSans.ttf", "LiberationSans-Regular.ttf"]}
 _BULUNAN = {}
 
 
@@ -155,59 +160,336 @@ def ciz(baslik, sanatci, stil=None, tohum=None):
     return img.convert("RGB"), {"stil": stil, "palet": [bg1, bg2, acc, txt]}
 
 
-# ambient (2026-10-23): (sky top, sky bottom / haze, glow, text) -- muted, calm; the last two are light grounds
-AMBIENT_PALETLER = [("#0F1B2D", "#3B4E73", "#F3D9B1", "#EEF1F6"), ("#1D2B2A", "#4F6D68", "#E9E3C9", "#F2F2EC"),
-                    ("#2B2238", "#7A5C7E", "#F6C9A9", "#F7F1F4"), ("#101418", "#2E3A44", "#BFD7EA", "#E8EEF2"),
-                    ("#DCE3E8", "#A9B8C4", "#FFFFFF", "#22313F"), ("#F0E6D8", "#C9B49B", "#FFF8EE", "#3A2E25")]
+# ambient: style d, a painted landscape -- a sky in several tones with a glow on the horizon under the light, thin
+# clouds lit from it, stars at night, a sun or a moon with a bloom in three widths, ridges as fractal noise fading into
+# the haze (each further one lighter, mist in their valleys, the crests lit from behind), pines on the near ones,
+# sometimes a lake mirroring it all with a glitter path, shafts from a low sun; then bloom, a fog bank, a vignette, a
+# toning, film grain, and the words over a soft shadow. Style f is the same scene as a dream (Rüya pieces): soft focus,
+# lifted blacks, a light leak, the words lower case.
+# zenith, mid sky, horizon, glow, the light itself, haze, nearest ground, text, night?
+MANZARA_PALETLER = {
+    "gece_mavi": ("#060a19", "#15214a", "#3c4a7c", "#9db3ea", "#f4f1e6", "#4f5f92", "#05070f", "#eef2ff", True),
+    "gece_mor": ("#0f0920", "#2b1d4c", "#6a4b7d", "#e6b6c6", "#fbe5d2", "#6f5487", "#0b0714", "#f7eef6", True),
+    "gece_deniz": ("#03111a", "#0c3140", "#2d6c72", "#9fe1d6", "#ecfbf7", "#3a7a7c", "#021015", "#e9fbf8", True),
+    "alaca": ("#171633", "#58386a", "#f0886a", "#ffc298", "#fff1dc", "#b9737f", "#150c1d", "#fff6ee", False),
+    "altin": ("#241a35", "#8a4955", "#f2a65a", "#ffd08a", "#fff4da", "#c9806a", "#1d0f16", "#fff7ec", False),
+    "safak": ("#5e78ad", "#a5b6d8", "#f5cdb6", "#ffe2c6", "#fff7ea", "#c9b6c8", "#2e2a44", "#ffffff", False),
+    "sis": ("#1f3036", "#4b676b", "#a7bcb4", "#e5ede5", "#f6f8f3", "#93aaa3", "#101b1a", "#f2f5f1", False),
+    "kis": ("#0c1c31", "#2b4c6e", "#9bc0da", "#dbeeff", "#ffffff", "#7ea2bf", "#09141f", "#f2f8ff", True),
+}
+
+
+def _hx(h):
+    return np.array([int(h[i:i + 2], 16) for i in (1, 3, 5)], np.float32) / 255.0
+
+
+def _ss(a, b, x):
+    t = np.clip((x - a) / (b - a + 1e-9), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def _bul(a, s):
+    """a gaussian blur of a float field, wide ones done small and scaled back (the same look, a fraction of the time)"""
+    if s < 0.5:
+        return a
+    if a.ndim == 3:
+        return np.stack([_bul(a[..., c], s) for c in range(a.shape[2])], -1)
+    h, w = a.shape
+    f = max(1, int(s // 5))
+    if f == 1:
+        return gaussian_filter(a, s, truncate=3.0)
+    k = Image.fromarray(a.astype(np.float32), "F").resize((max(1, w // f), max(1, h // f)), Image.BOX)
+    k = gaussian_filter(np.asarray(k), s / f, truncate=3.0)
+    return np.asarray(Image.fromarray(k.astype(np.float32), "F").resize((w, h), Image.BICUBIC))
+
+
+def _fbm2(rng, n, olcek=(3, 6, 12, 24, 48), agirlik=None, en=1.0):
+    """2D fractal noise 0..1; `en` > 1 stretches it sideways (clouds lie flat)"""
+    agirlik = agirlik or [0.5 ** i for i in range(len(olcek))]
+    f = np.zeros((n, n), np.float32)
+    for k, w in zip(olcek, agirlik):
+        g = rng.standard_normal((k + 2, int(k / en) + 3)).astype(np.float32)
+        f += w * np.asarray(Image.fromarray(g, "F").resize((n, n), Image.BICUBIC))
+    return (f - f.min()) / (f.max() - f.min() + 1e-9)
+
+
+def _fbm1(rng, n, taban=2.5, oktav=7, puruz=0.55, yumusak=False):
+    """a ridge line -1..1: octaves of random points, straight between them (peaks) or smoothed (rolling hills)"""
+    x = np.linspace(0, 1, n)
+    y = np.zeros(n)
+    amp = 1.0
+    for o in range(oktav):
+        k = int(taban * 2 ** o) + 2
+        v = np.interp(x * (k - 1), np.arange(k), rng.standard_normal(k))
+        y += amp * v
+        amp *= puruz
+    if yumusak:
+        y = gaussian_filter(y, n / 160)
+    return y / (np.abs(y).max() + 1e-9)
+
+
+def _cam(d, x0, taban, boy, rng):
+    """a pine: tiers narrowing upward on a short trunk (filled polygon, for a mask)"""
+    kat = int(rng.integers(4, 7))
+    gen = boy * rng.uniform(0.26, 0.36)
+    pts_l, pts_r = [], []
+    for i in range(kat + 1):
+        y = taban - boy * (0.12 + 0.88 * i / kat)
+        w = gen * (1 - i / kat) ** 0.9
+        pts_l.append((x0 - w, y + boy * 0.05)); pts_l.append((x0 - w * 0.45, y))
+        pts_r.append((x0 + w, y + boy * 0.05)); pts_r.append((x0 + w * 0.45, y))
+    tepe = (x0, taban - boy)
+    d.polygon([(x0 - boy * 0.03, taban)] + pts_l + [tepe] + pts_r[::-1] + [(x0 + boy * 0.03, taban)], fill=255)
+
+
+def _metin(img, n, baslik, sanatci, txt, ruya, rng):
+    """the words: the title large and light with a soft shadow under it, the artist small, tracked, over a hairline"""
+    W = img.size[0]
+    s = W / 3000
+    golge = Image.new("L", img.size, 0); gd = ImageDraw.Draw(golge)
+    yazi = Image.new("L", img.size, 0); yd = ImageDraw.Draw(yazi)
+    margin = int(230 * s)
+    if ruya:                                                                      # lower case, centred, quiet
+        f = font("segoeuil.ttf", int(190 * s))
+        bas = baslik
+        iz = f.size * 0.06
+        while _gen(yd, bas, f, iz) > W - 2 * margin and f.size > 90 * s:
+            f = font("segoeuil.ttf", f.size - int(8 * s)); iz = f.size * 0.06
+        w = _gen(yd, bas, f, iz)
+        y = int(W - margin - f.size * 1.1)
+        _yaz(yd, ((W - w) / 2, y), bas, f, iz); _yaz(gd, ((W - w) / 2, y), bas, f, iz)
+        fa = font("segoeuil.ttf", int(70 * s))
+        ad = sanatci.lower(); iza = fa.size * 0.5
+        wa = _gen(yd, ad, fa, iza)
+        _yaz(yd, ((W - wa) / 2, margin * 0.9), ad, fa, iza); _yaz(gd, ((W - wa) / 2, margin * 0.9), ad, fa, iza)
+    else:
+        f = font("segoeuisl.ttf", int(250 * s))
+        while yd.textlength(baslik, font=f) > W - 2 * margin and f.size > 150 * s:
+            f = font("segoeuisl.ttf", f.size - int(8 * s))
+        satirlar = [baslik]
+        if yd.textlength(baslik, font=f) > W - 2 * margin:                     # two lines, split near the middle
+            k = baslik.split(); m = max(1, len(k) // 2)
+            satirlar = [" ".join(k[:m]), " ".join(k[m:])]
+            while max(yd.textlength(x, font=f) for x in satirlar) > W - 2 * margin and f.size > 90 * s:
+                f = font("segoeuisl.ttf", f.size - int(8 * s))
+        asc, desc = f.getmetrics(); lh = int((asc + desc) * 0.98)
+        y = W - margin - lh * len(satirlar)
+        for sat in satirlar:
+            yd.text((margin, y), sat, font=f, fill=255); gd.text((margin, y), sat, font=f, fill=255); y += lh
+        fa = font("seguisb.ttf", int(78 * s))
+        ad = sanatci.upper(); iza = fa.size * 0.42
+        _yaz(yd, (margin, margin), ad, fa, iza); _yaz(gd, (margin, margin), ad, fa, iza)
+        cy = int(margin + fa.size * 1.55)
+        yd.rectangle((margin, cy, margin + int(220 * s), cy + max(2, int(5 * s))), fill=150)
+    a = np.asarray(img).astype(np.float32) / 255.0
+    g = _bul(np.asarray(golge).astype(np.float32) / 255.0, 16 * s) * 0.5
+    a = a * (1 - g[..., None] * 0.85)
+    t = np.asarray(yazi).astype(np.float32) / 255.0 * 0.95
+    a = a * (1 - t[..., None]) + _hx(txt) * t[..., None]
+    return Image.fromarray((np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8))
+
+
+def _gen(d, s, f, iz):
+    return sum(d.textlength(ch, font=f) for ch in s) + iz * max(0, len(s) - 1)
+
+
+def _yaz(d, xy, s, f, iz):
+    x, y = xy
+    for ch in s:
+        d.text((x, y), ch, font=f, fill=255)
+        x += d.textlength(ch, font=f) + iz
+
+
+def ciz_manzara(baslik, sanatci, tohum=None, ruya=False, n=3000, palet=None, sahne=None):
+    h = int(hashlib.sha256(f"{baslik}|{sanatci}|manzara".encode()).hexdigest()[:8], 16)
+    rng = np.random.default_rng(h if tohum is None else tohum)
+    ad = palet or list(MANZARA_PALETLER)[int(rng.integers(len(MANZARA_PALETLER)))]
+    zen, ort, ufk, isil, isik, pus, yakin, txt, gece = MANZARA_PALETLER[ad]
+    zen, ort, ufk, isil, isik, pus, yakin = map(_hx, (zen, ort, ufk, isil, isik, pus, yakin))
+    sahne = sahne or ["dag", "dag", "gol", "orman"][int(rng.integers(4))]
+    yy, xx = np.mgrid[0:n, 0:n].astype(np.float32)
+    yh = n * rng.uniform(0.56, 0.64)                                              # the horizon
+    lx, ly = n * rng.uniform(0.3, 0.7), yh - n * rng.uniform(0.12, 0.3)          # the light
+    r = n * rng.uniform(0.045, 0.07)
+
+    # the sky: zenith -> mid -> horizon, warmer and brighter under the light
+    t = np.clip(yy / yh, 0, 1)
+    gok = zen + (ort - zen) * _ss(0.0, 0.6, t)[..., None]
+    gok = gok + (ufk - gok) * (_ss(0.35, 1.0, t) ** 1.4)[..., None]
+    ust = np.exp(-((xx - lx) / (0.33 * n)) ** 2) * _ss(0.25, 1.0, t)
+    gok = gok + (isil - gok) * (0.42 * ust)[..., None]
+    a = gok
+
+    # stars (night): many faint, a few bright, thinning toward the horizon and near the moon
+    if gece:
+        k = int(6500 * (n / 3000) ** 2)
+        sy, sx = rng.integers(0, int(yh), k), rng.integers(0, n, k)
+        keep = rng.random(k) < (1 - sy / yh) ** 1.3
+        dmoon = np.hypot(sx - lx, sy - ly) / (r * 6)
+        keep &= rng.random(k) < np.clip(dmoon - 0.3, 0, 1)
+        sy, sx = sy[keep], sx[keep]
+        br = np.clip(rng.pareto(2.6, len(sy)) * 0.22 + 0.12, 0, 1)
+        yil = np.zeros((n, n), np.float32); yil[sy, sx] = br
+        yil = np.maximum(yil, _bul(yil, 1.0) * 3.0)
+        top = np.argsort(br)[-12:]
+        for i in top:
+            yil[max(0, sy[i] - 1):sy[i] + 2, max(0, sx[i] - 1):sx[i] + 2] = np.maximum(yil[max(0, sy[i] - 1):sy[i] + 2, max(0, sx[i] - 1):sx[i] + 2], br[i])
+        yil = np.maximum(yil, _bul(yil, 6 * n / 3000) * 6)
+        a = a + (1 - a) * np.clip(yil, 0, 1)[..., None] * 0.9
+
+    # clouds: flat fractal wisps in a band or two, lit on the side toward the light
+    bulut = _fbm2(rng, n, (2, 4, 8, 16, 32, 64), en=rng.uniform(3.0, 5.0))
+    kat = np.zeros((n, n), np.float32)
+    for _ in range(int(rng.integers(1, 3))):
+        by, bw = n * rng.uniform(0.1, 0.45), n * rng.uniform(0.07, 0.14)
+        kat = np.maximum(kat, np.exp(-((yy - by) / bw) ** 2))
+    yog = _ss(0.46, 0.8, bulut) * kat * rng.uniform(0.4, 0.7)
+    yak = np.exp(-np.hypot(xx - lx, yy - ly) / (0.45 * n))
+    bc = gok * 0.85 + isil * 0.15
+    bc = bc + (isil - bc) * (0.65 * yak)[..., None]
+    a = a + (bc - a) * yog[..., None]
+
+    # the light: a disc (the moon with a faint mottling, the sun darker at its rim), a bloom in three widths
+    d = np.hypot(xx - lx, yy - ly)
+    disk = np.clip((r - d) / 2.0 + 0.5, 0, 1)
+    if gece:
+        doku = 1 - 0.1 * _ss(0.4, 0.8, _fbm2(rng, n, (24, 48, 96)))
+        renk = isik[None, None] * doku[..., None]
+    else:
+        kenar = np.clip(1 - (d / r) ** 2, 0, 1) ** 0.25
+        renk = isik[None, None] * (0.85 + 0.15 * kenar)[..., None]
+    ds = np.clip(d - r, 0, None)
+    hale = 0.55 * np.exp(-ds / (0.9 * r)) + 0.22 * np.exp(-ds / (3.2 * r)) + 0.1 * np.exp(-ds / (9 * r))
+    a = a + (isil - a) * np.clip(hale, 0, 1)[..., None] * (0.8 if gece else 0.6)
+    a = a * (1 - disk[..., None]) + renk * disk[..., None]
+    a = a * (1 - yog[..., None] * 0.55 * disk[..., None]) + bc * (yog * 0.55 * disk)[..., None]   # a cloud across it
+
+    # the ridges, far to near
+    L = int(rng.integers(5, 7))
+    su = sahne == "gol"
+    yw = yh + n * rng.uniform(0.07, 0.11)                                        # the lake's shore, if there is one
+    sol = rng.random() < 0.5
+    kapsama = np.zeros((n, n), np.float32)
+    for k in range(L):
+        u = k / (L - 1)
+        if su and k == L - 2:                                                    # the water, in front of the far ridges
+            a = _gol(a, rng, n, yy, xx, yw, lx, r, isil, pus, yakin)
+        if su and k >= L - 2:
+            # the nearest two frame the lake: a low headland at one side each, curving down under the water
+            xs = np.arange(n) / n
+            e = xs if (k == L - 1) == sol else 1 - xs                          # distance from that side's edge
+            H, w = (n * rng.uniform(0.2, 0.3), rng.uniform(0.35, 0.55)) if k == L - 1 else                    (n * rng.uniform(0.1, 0.16), rng.uniform(0.25, 0.4))
+            f = (1 - _ss(0.0, w, e)) ** 0.8
+            ust_y = n * 1.02 - H * f + _fbm1(rng, n, 4.0, 6, 0.5, yumusak=True) * n * 0.012 * f
+        else:
+            jag = 1 - u
+            prof = _fbm1(rng, n, rng.uniform(1.6, 3.2), 8, 0.52 + 0.08 * jag, yumusak=(u > 0.7))
+            base = yh - n * 0.05 + u * (n * (0.24 if not su else 0.1))
+            amp = n * (0.11 * jag + 0.035)
+            ust_y = base - amp * (0.5 + 0.5 * prof)
+        renk_k = pus + (yakin - pus) * (u ** 0.85)
+        renk_k = renk_k + (isil - renk_k) * 0.06 * (1 - u)
+        ust_y = ust_y.astype(np.float32)
+        maske = np.clip(yy - ust_y[None, :] + 0.5, 0, 1)
+        if (sahne == "orman" and k >= L - 2) or (su and k >= L - 2) or (sahne == "dag" and k == L - 1 and rng.random() < 0.5):
+            m2 = Image.new("L", (n * 2, n * 2), 0); md = ImageDraw.Draw(m2)
+            x = rng.uniform(0, 8)
+            while x < n:
+                yi = int(min(n - 1, max(0, x)))
+                boy = n * rng.uniform(0.018, 0.05) * (0.6 + 0.6 * u)
+                if ust_y[yi] < n:
+                    _cam(md, x * 2, (ust_y[yi] + boy * 0.25) * 2, boy * 2, rng)
+                x += boy * rng.uniform(0.18, 0.55)
+            agac = np.asarray(m2.resize((n, n), Image.LANCZOS)).astype(np.float32) / 255.0
+            maske = np.maximum(maske, agac)
+        derin = n * (0.05 + 0.06 * (1 - u))
+        sisli = _ss(0.0, 1.0, (yy - ust_y[None, :]) / derin) * (0.45 * (1 - u) + 0.08)
+        dolgu = renk_k + (pus - renk_k) * sisli[..., None]
+        kenar_i = np.exp(-np.clip(yy - ust_y[None, :], 0, None) / (2.5 * n / 3000)) * maske
+        isikli = (np.exp(-((xx - lx) / (0.38 * n)) ** 2) * (0.55 - 0.35 * u)) * kenar_i
+        dolgu = dolgu + (isil - dolgu) * np.clip(isikli, 0, 1)[..., None]
+        a = a * (1 - maske[..., None]) + dolgu * maske[..., None]
+        kapsama = np.maximum(kapsama, maske)
+        if k < L - 1:                                                            # a mist bank behind the next one
+            sis_y = ust_y.mean() + n * 0.03
+            sis = np.exp(-((yy - sis_y) / (n * 0.035)) ** 2) * 0.22 * (1 - u)
+            a = a + (pus - a) * sis[..., None]
+
+    if su:
+        kapsama = np.maximum(kapsama, (yy >= yw).astype(np.float32))
+    if not gece:                                                                  # shafts of light from a low sun
+        a = _huzme(a, kapsama, lx, ly, n, guc=0.35 * _ss(0.3, 0.05, (yh - ly) / n) + 0.12)
+
+    # post: bloom, a fog bank on the horizon, a vignette, the toning, grain
+    lum = a @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+    esik = max(0.62, float(np.percentile(lum, 97)))
+    parlak = np.clip(lum - esik, 0, None)[..., None] * a
+    a = a + _bul(parlak, n * 0.012) * 0.55 + _bul(parlak, n * 0.04) * 0.35
+    sis = np.exp(-((yy - (yh + n * 0.02)) / (n * 0.05)) ** 2) * 0.12
+    a = a + (pus - a) * sis[..., None]
+    if ruya:                                                                      # a dream: soft focus, lifted blacks, a light leak
+        a = a * 0.55 + _bul(a, n * 0.006) * 0.45
+        a = a * 0.9 + 0.06
+        sizinti = np.exp(-(((xx - n * rng.choice([0.05, 0.95])) / (n * 0.35)) ** 2 + ((yy - n * 0.2) / (n * 0.5)) ** 2))
+        a = a + (isil - a) * (0.22 * sizinti)[..., None]
+    rr = np.hypot((xx - n / 2) / (n / 2), (yy - n / 2) / (n / 2))
+    a = a * (1 - 0.32 * _ss(0.55, 1.35, rr) ** 1.2)[..., None]
+    lum = a @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+    a = a + (yakin * 1.6 - a) * (0.05 * (1 - lum))[..., None] + (isil - a) * (0.04 * lum)[..., None]
+    gr = rng.normal(0, 1, (n, n)).astype(np.float32)
+    gr = gr * 0.022 * (0.4 + 0.8 * np.sqrt(np.clip(lum, 0, 1))) + _bul(rng.normal(0, 1, (n, n)).astype(np.float32), 1.2) * 0.02
+    a = a + gr[..., None]
+    img = Image.fromarray((np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8))
+    img = _metin(img, n, baslik, sanatci, txt, ruya, rng)
+    return img, {"stil": "f" if ruya else "d", "palet": ad, "sahne": sahne}
+
+
+def _huzme(a, kapsama, lx, ly, n, guc=0.3):
+    """crepuscular rays: the open sky near the sun smeared toward it (a zoom blur about the light, done at a quarter
+    size), added back -- shafts where the ridges break the light"""
+    m = n // 4
+    yy, xx = np.mgrid[0:n, 0:n].astype(np.float32)
+    kaynak = a * ((1 - kapsama) * np.exp(-np.hypot(xx - lx, yy - ly) / (0.22 * n)))[..., None]
+    k = Image.fromarray((np.clip(kaynak, 0, 1) * 255).astype(np.uint8)).resize((m, m), Image.BILINEAR)
+    cx, cy = lx / 4, ly / 4
+    top = np.zeros((m, m, 3), np.float32)
+    olcekler = np.linspace(1.0, 0.55, 28)
+    for s_ in olcekler:                                                          # sample p at c + (p - c) * s
+        t = k.transform((m, m), Image.AFFINE, (s_, 0, cx * (1 - s_), 0, s_, cy * (1 - s_)), Image.BILINEAR)
+        top += np.asarray(t).astype(np.float32) / 255.0
+    top /= len(olcekler)
+    top = np.asarray(Image.fromarray((np.clip(top, 0, 1) * 255).astype(np.uint8)).resize((n, n), Image.BICUBIC)).astype(np.float32) / 255.0
+    return a + (1 - a) * np.clip(top * guc * 2.2, 0, 1)
+
+
+def _gol(a, rng, n, yy, xx, yw, lx, r, isil, pus, yakin):
+    """a still lake from the shore down: the scene above mirrored, rippled sideways (more toward the viewer), darker
+    and softer, tinted by the ground; a glitter path under the light; a pale line where the water meets the land"""
+    dalga = np.clip((yy - yw) / n, 0, None)
+    sy = np.clip(2 * yw - yy, 0, n - 1).astype(int)
+    ripple = n * 0.003 * np.sin(yy * (0.35 + 0.5 * dalga) + 5 * _fbm2(rng, n, (6, 12, 24))) * (0.3 + 6 * dalga)
+    sx = np.clip(xx + ripple, 0, n - 1).astype(int)
+    yans = _bul(a[sy, sx], 1.2 * n / 3000)
+    fres = (0.8 - 0.42 * _ss(0.0, 0.3, dalga))[..., None]                         # less reflection toward the viewer
+    yans = yans * fres + yakin * (1 - fres) * 0.9
+    gen = r * (0.7 + 5 * dalga)
+    yol = np.exp(-((xx - lx) / gen) ** 2) * (1 - 0.8 * _ss(0.1, 0.28, dalga))     # fades before the title
+    parilti = _ss(0.6, 0.75, _fbm2(rng, n, (60, 220, 500), en=10.0)) * yol
+    yans = yans + (isil - yans) * np.clip(parilti * 0.85 + yol * 0.12, 0, 1)[..., None]
+    su_m = np.clip(yy - yw + 0.5, 0, 1)[..., None]
+    a = a * (1 - su_m) + yans * su_m
+    kiyi = np.exp(-np.abs(yy - yw) / (2.0 * n / 3000))[..., None] * 0.45
+    return a + (pus - a) * kiyi
 
 
 def ciz_ambient(baslik, sanatci, tohum=None):
-    """style d, for an ambient piece: a sky in two tones, a hazy glow (a low sun or a moon), three far ridges or swells
-    fading into the haze (each further one lighter: air between them), print grain; a light title, the artist small"""
-    h = int(hashlib.sha256(f"{baslik}|{sanatci}|ambient".encode()).hexdigest()[:8], 16)
-    rng = np.random.default_rng(h if tohum is None else tohum)
-    top, bot, glow_c, txt = AMBIENT_PALETLER[int(rng.integers(len(AMBIENT_PALETLER)))]
-    img = gradyan(top, bot, np.pi / 2 + rng.uniform(-0.15, 0.15))             # vertical: the sky darkens upward
-    glow = Image.new("L", (N, N), 0)
-    cx, cy, r = int(rng.uniform(900, 2100)), int(rng.uniform(900, 1400)), int(rng.uniform(260, 420))
-    ImageDraw.Draw(glow).ellipse((cx - r, cy - r, cx + r, cy + r), fill=255)
-    halo = glow.filter(ImageFilter.GaussianBlur(r * 0.9)).point(lambda v: int(v * 0.55))
-    core = glow.filter(ImageFilter.GaussianBlur(18)).point(lambda v: int(v * 0.85))
-    img = Image.composite(Image.new("RGB", (N, N), rgb(glow_c)), img, Image.fromarray(np.maximum(np.asarray(halo), np.asarray(core))))
-    a, b = np.array(rgb(top), np.float32), np.array(rgb(bot), np.float32)
-    x = np.arange(N) / N
-    for k in range(3):                                                         # far to near: higher, lighter, softer
-        base = 1750 + k * 260 + rng.uniform(-60, 60)
-        amp = 70 + 55 * k
-        prof = base + sum(amp / (j + 1) * np.sin(2 * np.pi * (j + 1) * (x * rng.uniform(0.6, 1.4)) + rng.uniform(0, 6.3))
-                          for j in range(4))
-        if np.mean(a) < 128:                                                   # a dark sky: nearer = darker (toward its top)
-            c = (b + (a - b) * (0.25 + 0.25 * k)).clip(0, 255)
-        else:                                                                   # a light, hazy one: nearer = toward the ink
-            c = (b + (np.array(rgb(txt), np.float32) - b) * (0.06 + 0.11 * k)).clip(0, 255)
-        mask = Image.new("L", (N, N), 0)
-        poly = [(0, N)] + [(int(i * N / 300), int(prof[min(N - 1, int(i * N / 300))])) for i in range(301)] + [(N, N)]
-        ImageDraw.Draw(mask).polygon(poly, fill=255)
-        mask = mask.filter(ImageFilter.GaussianBlur(10 - 3 * k))
-        img = Image.composite(Image.new("RGB", (N, N), tuple(int(v) for v in c)), img, mask)
-    img = gren(img, rng, sigma=6.0)
-    d = ImageDraw.Draw(img)
-    margin = 230
-    ft = font("segoeuil.ttf", 300)
-    while d.textlength(baslik, font=ft) > N - 2 * margin and ft.size > 120:
-        ft = font("segoeuil.ttf", ft.size - 10)
-    lines = [baslik] if d.textlength(baslik, font=ft) <= N - 2 * margin else baslik_satirlari(baslik, N - 2 * margin, d, 260, 120, 2)[1]
-    asc, desc = ft.getmetrics(); lh = int((asc + desc) * 0.95)
-    y = N - margin - lh * len(lines)
-    for line in lines:
-        d.text((margin, y), line, font=ft, fill=rgb(txt))
-        y += lh
-    fa = font("seguisb.ttf", 92)
-    xx = margin
-    for ch in sanatci.upper():
-        d.text((xx, margin), ch, font=fa, fill=rgb(txt))
-        xx += d.textlength(ch, font=fa) + 34
-    return img.convert("RGB"), {"stil": "d", "palet": [top, bot, glow_c, txt]}
+    """style d, for an ambient piece: a painted landscape (ciz_manzara)"""
+    return ciz_manzara(baslik, sanatci, tohum)
+
+
+def ciz_ruya(baslik, sanatci, tohum=None):
+    """style f, for a Rüya / Dreamscape piece: the landscape as a dream"""
+    return ciz_manzara(baslik, sanatci, tohum, ruya=True)
 
 
 # lost in space (2026-10-25): (space top, space bottom, nebula 1, nebula 2, the atmosphere's glow, text)
@@ -286,11 +568,11 @@ def ciz_uzay(baslik, sanatci, tohum=None):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--baslik", required=True); ap.add_argument("--sanatci", required=True)
-    ap.add_argument("--cikti", required=True); ap.add_argument("--stil", choices=["a", "b", "c", "d", "e"])
+    ap.add_argument("--cikti", required=True); ap.add_argument("--stil", choices=["a", "b", "c", "d", "e", "f"])
     ap.add_argument("--tohum", type=int)
     a = ap.parse_args()
-    img, info = ciz_ambient(a.baslik, a.sanatci, a.tohum) if a.stil == "d" else ciz_uzay(a.baslik, a.sanatci, a.tohum) \
-        if a.stil == "e" else ciz(a.baslik, a.sanatci, a.stil, a.tohum)
+    cizer = {"d": ciz_ambient, "e": ciz_uzay, "f": ciz_ruya}.get(a.stil)
+    img, info = cizer(a.baslik, a.sanatci, a.tohum) if cizer else ciz(a.baslik, a.sanatci, a.stil, a.tohum)
     Path(a.cikti).parent.mkdir(parents=True, exist_ok=True)
     img.save(a.cikti, "JPEG", quality=95, subsampling=0)
     print(f"{a.cikti} 3000x3000 stil {info['stil']} palet {info['palet']}")
