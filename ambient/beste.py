@@ -10,6 +10,8 @@ learned; the same seed writes the same piece.
   loops     Music for Airports: short bell figures on loops of incommensurate lengths so they never line up the
             same way twice, each note moved to the nearest tone that fits the chord sounding then
   beacon    (lost in space) one short figure called again and again into the silence, drifting a note at a time
+  loop form (dreamscape) one 4-chord loop unbroken from the first second to the last, the sections whole turns of
+            it; a pulse of eighths through the chords; a hook written once and heard on every turn
   time      a felt pulse (50-70 BPM) with rubato: a few ms early / late, phrase ends broadened
 Output: a Skor (chords, sections, notes per part, gain automation per part) for uretici.py to play.
 """
@@ -130,8 +132,26 @@ SON = {"ionian": [(5, "maj7"), (5, "madd9"), (0, "add9")], "lydian": [(2, "add9"
 # lost in space closes from the borrowed bVI (or IV in Dorian): home is reached sideways
 SON_KAYIP = {"ionian": [(8, "maj7"), (0, "maj9")], "lydian": [(8, "maj7"), (0, "maj7#11")],
              "aeolian": [(8, "maj7"), (0, "madd9")], "dorian": [(5, "add9"), (0, "m9")]}
+# dreamscape (the emotional / nostalgic ambient of the YouTube channel dreamscape..): one 4-chord loop under the
+# whole piece, minor-leaning -- 15 of that channel's tracks measured (medians in data/referans_ruya.json):
+# the harmony repeats every 12-23 s (chroma self-similarity 0.89), a chord every ~5 s, 10 of 15 in minor
+DIZI_RUYA = {
+    "aeolian": [[(0, "m9"), (8, "maj7"), (3, "maj9"), (10, "add9")],           # i VI III VII
+                [(8, "maj7"), (10, "add9"), (0, "m9"), (0, "m7")],             # VI VII i i
+                [(0, "madd9"), (5, "m7"), (8, "maj7"), (10, "sus2")],          # i iv VI VII
+                [(8, "maj9"), (3, "add9"), (10, "add9"), (0, "m9")],           # VI III VII i
+                [(0, "m9"), (3, "maj7"), (8, "maj7#11"), (5, "m9")]],          # i III VI iv
+    "dorian": [[(0, "m9"), (5, "add9"), (3, "maj7"), (10, "add9")],            # i IV III VII
+               [(0, "m11"), (10, "add9"), (5, "add9"), (0, "m9")],
+               [(3, "maj9"), (5, "add9"), (0, "m9"), (10, "add9")]],
+    "ionian": [[(5, "maj7"), (0, "add9"), (7, "add9"), (9, "m7")],             # IV I V vi
+               [(0, "add9"), (7, "sus2"), (9, "m9"), (5, "maj7")],             # I V vi IV
+               [(9, "m9"), (5, "maj7"), (0, "add9"), (7, "sus4")]],            # vi IV I V
+    "lydian": [[(0, "maj7"), (2, "add9"), (9, "m9"), (7, "add9")],
+               [(0, "maj9"), (2, "add9"), (4, "m7"), (2, "add9")]],
+}
 # a style's own set of progressions and closing chords (TARZLAR's "dizi")
-KUMELER = {"lofi": (DIZI_LOFI, None), "kayip": (DIZI_KAYIP, SON_KAYIP)}
+KUMELER = {"lofi": (DIZI_LOFI, None), "kayip": (DIZI_KAYIP, SON_KAYIP), "ruya": (DIZI_RUYA, None)}
 NOTA = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
 # a layer's gain at its threshold energy, re 1 at energy 1: how far the quiet sections step back (0.35 = -9 dB)
 EGIM = 0.35
@@ -222,10 +242,11 @@ def ses_ver(pcs, kok, kalite, onceki, alt, ust, k):
     return best
 
 
-def akorlari_yaz(rng, mod, tonik, plan, bar_s, p_uret=0.0, kume=None, son=None):
+def akorlari_yaz(rng, mod, tonik, plan, bar_s, p_uret=0.0, kume=None, son=None, tek=False):
     """chords over the sections: each section a progression (A the base, B / C a second one), chord lengths in bars;
     each of the two is a hand-picked one or, with probability p_uret, one walked by dizi_uret; `kume` another set of
-    hand-picked ones (DIZI_LOFI), `son` other closing chords (SON_KAYIP)"""
+    hand-picked ones (DIZI_LOFI), `son` other closing chords (SON_KAYIP); `tek` (the loop form): the base progression
+    alone, unbroken from the first second to the last, the close included -- the loop fades, it never cadences"""
     diziler = (kume or DIZI)[mod]
     ana = diziler[int(rng.integers(len(diziler)))]
     ikinci = [d for d in diziler if d is not ana]
@@ -235,6 +256,14 @@ def akorlari_yaz(rng, mod, tonik, plan, bar_s, p_uret=0.0, kume=None, son=None):
     if rng.random() < p_uret:
         ikinci = dizi_uret(rng, mod)
     out = []
+    if tek:
+        t, i, son_t = 0.0, 0, plan[-1]["t1"]
+        while t < son_t - 1e-6:
+            t1 = min(son_t, t + plan[0]["akor_bar"] * bar_s)
+            kok, kal = ana[i % len(ana)]
+            out.append(Akor(t, t1, (tonik + kok) % 12, kal, pcs_of((tonik + kok) % 12, kal)))
+            t, i = t1, i + 1
+        plan = []
     for b in plan:
         if b["ad"] == "giris":
             seq = [ana[0]]
@@ -293,6 +322,31 @@ def plan_yap(sure, bar_s, tarz):
         plan.append({"ad": ad, "t0": t, "t1": t + L, "enerji": round(min(1.0, e), 3),
                      "akor_bar": cb * (2 if ad in ("giris",) else 1)})
         t += L
+    return plan
+
+
+def plan_dongu(sure, bar_s, tarz, n_akor=4):
+    """the loop form (dreamscape): the piece in whole turns of the loop (n_akor chords of akor_bar bars each) -- the
+    intro one turn with the pads alone and closed, the body building A -> B -> (a breakdown, the pulse out) -> C, the
+    close one turn fading out. Sections start on the loop's first chord, so the loop runs unbroken. The 15 measured
+    tracks: 18 s to reach the body (6 LU under it before), a plateau, 13 s of fade; LRA 12"""
+    cb = tarz.get("akor_bar", 2)
+    L = n_akor * cb * bar_s
+    n = max(4, int(round(sure / L)))
+    m = n - 2
+    C = max(1, int(round(m * 0.4)))
+    A = max(1, int(round(m * 0.3)))
+    kir = 1 if m - A - C >= 2 else 0
+    B = m - A - C - kir
+    # energies: a quiet intro, then a plateau (the references sit within 0.5 LU of their top through the middle
+    # half), a breakdown before the climax, and a close that keeps the loop going while it fades
+    seq = [("giris", 1, 0.15), ("A", A, 0.78)] + ([("B", B, 0.88)] if B > 0 else []) + \
+          ([("A2", kir, 0.35)] if kir else []) + [("C", C, 1.0), ("kapanis", 1, 0.6)]
+    plan, t = [], 0.0
+    for ad, k, e in seq:
+        plan.append({"ad": ad, "t0": t, "t1": t + k * L, "enerji": round(min(1.0, e * tarz.get("enerji", 1.0)), 3),
+                     "akor_bar": cb})
+        t += k * L
     return plan
 
 
@@ -742,6 +796,105 @@ def sinyal(rng, skor, aralik, bolumler, bosluk=(1.5, 3.5)):
     return out
 
 
+# the pulse figures (dreamscape): one bar of eighths, indices into the chord's 4-note voicing, low -> high
+NABIZ = {"yukselen": [0, 1, 2, 3, 0, 1, 2, 3], "dalga": [0, 1, 2, 3, 2, 1, 2, 3], "acilan": [0, 2, 1, 3, 0, 2, 1, 3],
+         "salinan": [3, 1, 2, 1, 3, 1, 2, 1], "inen": [3, 2, 1, 0, 3, 2, 1, 2]}
+
+
+def nabiz(rng, skor, aralik, bolumler, vel=0.35, desen=None, alt=2):
+    """the pulse (dreamscape): each chord's voicing broken into steady eighths (alt=2) or sixteenths (alt=4) on one
+    figure for the whole piece (NABIZ), the voicing led chord to chord, the beat leaning a little, every note ringing
+    over the next (a held pedal); a quiet section plays only every other step. The 15 measured tracks: a pulse of
+    0.3-0.4 s under everything (onset autocorrelation), notes 0.12-0.27 s apart, ~3.5 onsets a second"""
+    beat = 60.0 / skor.bpm; adim = beat / alt
+    fig = NABIZ[desen or str(rng.choice(list(NABIZ)))]
+    out, onceki = [], None
+    for a in skor.akorlar:
+        b = next((x for x in skor.bolumler if x.t0 <= a.t0 < x.t1), None)
+        ses = ses_ver(a.pcs, a.kok, a.kalite, onceki, aralik[0], aralik[1], 4); onceki = ses
+        if b is None or b.ad not in bolumler:
+            continue
+        t_bar = a.t0
+        while t_bar < a.t1 - 1e-3:
+            for j in range(4 * alt):
+                t = t_bar + j * adim
+                if t >= a.t1 - 1e-3:
+                    break
+                if b.enerji < 0.4 and j % 2 == 1:
+                    continue
+                lean = 1.0 if j % (2 * alt) == 0 else 0.8 if j % alt == 0 else 0.68
+                v = float(np.clip(vel * lean * (0.8 + 0.4 * b.enerji) * (1 + rng.normal(0, 0.06)), 0.05, 0.9))
+                out.append((t + rng.normal(0, 0.006), ses[fig[j % len(fig)] % len(ses)], v, 1.25 * beat))
+            t_bar += 4 * beat
+    return out
+
+
+# the hook's two-chord phrase rhythms (beats; a chord lasts 8 beats in the loop form): the last note is the long one
+KANCA_RITIM = [[2, 2, 4, 8], [1.5, 0.5, 2, 4, 8], [3, 1, 4, 8], [2, 1, 1, 4, 8], [4, 2, 2, 8], [1, 1, 2, 4, 8]]
+
+
+def kanca(rng, skor, olcek, aralik, bolumler, oktav=True):
+    """the hook (dreamscape): a motif written over the loop's first two chords and its answer over the last two,
+    then played on every turn of the loop -- the same notes each time (the chords are the same), now and then one
+    note left out; in the climax doubled an octave down. Chord tones on the chords' downbeats, steps between, the
+    question ending open (3rd / 5th / 9th), the answer closing on the tonic or the chord's root"""
+    beat = 60.0 / skor.bpm
+    lo, hi = aralik
+    scale = [m for m in range(lo - 12, hi + 13) if (m - skor.tonik) % 12 in olcek]
+    spc = {(skor.tonik + s) % 12 for s in olcek}
+    L = getattr(skor, "dongu_s", None) or skor.akorlar[min(3, len(skor.akorlar) - 1)].t1
+    ilk = [a for a in skor.akorlar if a.t0 < L - 1e-6]
+    if len(ilk) < 4:
+        return []
+    kat = (L / 4.0) / beat / 8.0                                                # the rhythms are for 8-beat chords
+    ham, son = [], int(np.mean(aralik))
+    for k, kapanis in ((0, False), (2, True)):                                  # question over 1-2, answer over 3-4
+        rit = [r * kat for r in KANCA_RITIM[int(rng.integers(len(KANCA_RITIM)))]]
+        t0 = ilk[k].t0
+        a0 = ilk[k]
+        cands = [m for m in scale if m % 12 in a0.pcs and lo <= m <= hi]
+        p = min(cands, key=lambda m: abs(m - son - (2 if not kapanis else 0)) + 0.4 * rng.random()) if cands else son
+        si = scale.index(min(scale, key=lambda m: abs(m - p)))
+        tt = t0
+        for j, r in enumerate(rit):
+            a = skor.akor_at(tt + 0.01)
+            pm = scale[int(np.clip(si, 0, len(scale) - 1))]
+            ust = abs((tt - a.t0) / beat) < 1e-6                                 # a chord's downbeat
+            if j == len(rit) - 1:
+                if kapanis:
+                    want = [m for m in range(pm - 6, pm + 7) if m % 12 in (skor.tonik % 12, a.kok % 12) and m % 12 in a.pcs]
+                else:
+                    want = [m for m in range(pm - 5, pm + 6) if m % 12 in a.pcs and m % 12 != a.kok % 12]
+                if want:
+                    pm = min(want, key=lambda m: abs(m - pm))
+            elif ust or abs((tt - t0) / beat - round((tt - t0) / beat)) < 1e-6 and round((tt - t0) / beat) % 4 == 0:
+                ct = [m for m in range(pm - 4, pm + 5) if m % 12 in a.pcs]
+                if ct:
+                    pm = min(ct, key=lambda m: abs(m - pm))
+            pm = int(np.clip(uydur(pm, a, spc), lo, hi))
+            ham.append((tt - ilk[0].t0, pm, 0.42 + 0.06 * (j == 0) + (0.04 if not kapanis else 0.0), r * beat * 1.1))
+            son = pm
+            st = int(rng.choice([1, -1, 1, -1, 2, -2, 3, -2], p=[.2, .2, .15, .15, .1, .1, .05, .05]))
+            si = scale.index(min(scale, key=lambda m: abs(m - pm))) + st
+            tt += r * beat
+    out = []
+    act = [b for b in skor.bolumler if b.ad in bolumler]
+    t = ilk[0].t0
+    while t < skor.sure - 1.0:
+        b = next((x for x in act if x.t0 <= t + 0.01 < x.t1), None)
+        if b is not None:
+            for dt, p, v, d in ham:
+                if b.enerji < 0.6 and rng.random() < 0.1:                          # a note left out, now and then
+                    continue
+                tt = t + dt + rng.normal(0, 0.01)
+                vv = float(np.clip(v * (0.75 + 0.35 * b.enerji) + rng.normal(0, 0.025), 0.1, 0.8))
+                out.append((max(0.0, tt), p, vv, d))
+                if oktav and b.enerji >= 0.95 and p - 12 >= 52:
+                    out.append((max(0.0, tt + 0.012), p - 12, vv * 0.6, d))
+        t += L
+    return out
+
+
 def otomasyon(skor, esik, egim=0.6, gecis=None):
     """a layer's gain over time: 0 under the energy threshold `esik`, rising with the energy above it; changes ramp
     over a bar or two"""
@@ -763,12 +916,15 @@ def yaz(tarz, sure, tohum, ton=None, mod=None, bpm=None):
     tonik = ton if ton is not None else int(rng.choice(tarz.get("tonlar", [0, 2, 3, 5, 7, 8, 9, 10])))
     bpm = bpm or float(rng.uniform(*tarz["bpm"]))
     bar_s = 4 * 60.0 / bpm
-    plan = plan_yap(sure, bar_s, tarz)
+    plan = plan_dongu(sure, bar_s, tarz) if tarz.get("dongu_form") else plan_yap(sure, bar_s, tarz)
     toplam = plan[-1]["t1"]
     skor = Skor(tonik, mod, bpm, toplam)
     skor.bolumler = [Bolum(p["ad"], p["t0"], p["t1"], p["enerji"]) for p in plan]
+    if tarz.get("dongu_form"):
+        skor.dongu_s = 4 * tarz.get("akor_bar", 2) * bar_s                      # one turn of the loop
     kume, son = KUMELER.get(tarz.get("dizi"), (None, None))
-    skor.akorlar = akorlari_yaz(rng, mod, tonik, plan, bar_s, tarz.get("uret", 0.0 if kume else URET), kume, son)
+    skor.akorlar = akorlari_yaz(rng, mod, tonik, plan, bar_s, tarz.get("uret", 0.0 if kume else URET), kume, son,
+                                tek=tarz.get("tek_dizi", False))
     olcek = OLCEK[mod]
     for parca, ayar in tarz["partiler"].items():
         tip = ayar["tip"]; bol = ayar.get("bolumler", ["giris", "A", "B", "A2", "C", "kapanis"])
@@ -798,6 +954,10 @@ def yaz(tarz, sure, tohum, ton=None, mod=None, bpm=None):
                              ayar.get("dereceler"))
         elif tip == "sinyal":
             notes = sinyal(rng, skor, ayar["aralik"], bol, ayar.get("bosluk", (1.5, 3.5)))
+        elif tip == "nabiz":
+            notes = nabiz(rng, skor, ayar["aralik"], bol, ayar.get("vel", 0.35), ayar.get("desen"), ayar.get("alt", 2))
+        elif tip == "kanca":
+            notes = kanca(rng, skor, olcek, ayar["aralik"], bol, ayar.get("oktav", True))
         elif tip == "dron":
             r = ayar["aralik"][0] + (tonik - ayar["aralik"][0]) % 12
             notes = [(0.0, r, ayar.get("vel", 0.5), toplam), (0.0, r + 7, ayar.get("vel", 0.5) * 0.8, toplam)]

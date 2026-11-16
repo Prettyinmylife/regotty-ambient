@@ -26,6 +26,8 @@ her zaman aynı parçayı verir.
 | `meditasyon` | Meditasyon | Şarkı kâseleri, derin dron ve yavaş pad; neredeyse hiç melodi yok |
 | `lofi` | Lo-fi Sakin | Yumuşak swing davul, caz renkli akorlar, davula kilitli bas, sakin bir melodi |
 | `kayip` | Uzayda Kaybolmuş | Boşlukta yalnız bir sinyal, sürüklenen akorlar, etrafında dönen yıldızlar, çok uzun bir uzay yankısı |
+| `ruya` | Rüya / Dreamscape | Nostaljik, duygusal ambient: tek akor döngüsü, sekizlik nabız, döngüyle dönen bir motif; boğuk, sıcak, dolgun alt; 2-3 dk |
+| `ruya_yavas` | Rüya (slowed + reverb) | Aynı rüya yavaşlatılmış: perde ve tempo birlikte iner (akort ızgaranın dışında kalır), bir salon yankısı daha |
 
 ## Gereksinimler
 
@@ -37,7 +39,7 @@ her zaman aynı parçayı verir.
   - FabFilter Pro-Q 4, Pro-C 2, Pro-R 2, Pro-L 2, Saturn 2, Timeless 3 (ücretli)
   - [Valhalla Supermassive](https://valhalladsp.com/shop/reverb/valhalla-supermassive/) (ücretsiz)
   - [Vital](https://vital.audio) (ücretsiz) ve fabrika preset'leri: Analog Pad, Strings Section, Abbysun, Salomon,
-    A Night in Kalyan, Keystation
+    A Night in Kalyan, Keystation, Damped Horn
   - FL Studio: lo-fi davulları için kendi davul paketleri. Yoksa davullar sentezlenir.
 
 `python -m ambient durum` bu makinede neyin bulunduğunu, neyin yerine dahili eşdeğerin kullanılacağını gösterir.

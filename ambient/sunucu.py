@@ -29,7 +29,8 @@ import ayarlar
 WEB = ayarlar.KOK / "web" / "dist"
 ISLER_DIR = ayarlar.GECICI / "isler"
 ISLER_FILE = ISLER_DIR / "isler.json"
-TARZLAR = ["piyano", "solo", "uyku", "uzay", "doga", "sinema", "kristal", "meditasyon", "lofi", "kayip"]
+TARZLAR = ["piyano", "solo", "uyku", "uzay", "doga", "sinema", "kristal", "meditasyon", "lofi", "kayip", "ruya",
+           "ruya_yavas"]
 TONLAR = ["otomatik", "C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
 DOGALAR = ["varsayilan", "yok", "okyanus", "yagmur", "ruzgar"]
 ASAMALAR = [(re.compile(r"=== bitti"), "Bitti", 6), (re.compile(r"^kontrol"), "Kontrol: AI izi ve kalite", 5),

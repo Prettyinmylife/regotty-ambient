@@ -6,7 +6,7 @@ import { Play, Pause, Download, Square, Loader2, X, RefreshCw, ShieldCheck, Pack
 // Composed by rules, played on recordings of real instruments, mixed with FabFilter / Valhalla when installed (built-in
 // stand-ins otherwise) -- no AI model anywhere, and every piece is checked for the decoder comb AI-music detectors look for.
 
-type Tarz = 'piyano' | 'solo' | 'uyku' | 'uzay' | 'doga' | 'sinema' | 'kristal' | 'meditasyon' | 'lofi' | 'kayip';
+type Tarz = 'piyano' | 'solo' | 'uyku' | 'uzay' | 'doga' | 'sinema' | 'kristal' | 'meditasyon' | 'lofi' | 'kayip' | 'ruya' | 'ruya_yavas';
 interface Is {
   id: string; tarz: Tarz; dakika: number; ton: string; doga: string; baslik: string;
   durum: 'calisiyor' | 'bitti' | 'hata' | 'durduruldu';
@@ -29,8 +29,10 @@ const TARZLAR: { k: Tarz; ad: string; not: string }[] = [
   { k: 'meditasyon', ad: 'Meditasyon', not: 'Şarkı kâseleri, derin dron ve yavaş pad; neredeyse hiç melodi yok.' },
   { k: 'lofi', ad: 'Lo-fi Sakin', not: 'Yumuşak swing davul, caz renkli akorlar, davula kilitli bas ve sakin bir melodi.' },
   { k: 'kayip', ad: 'Uzayda Kaybolmuş', not: 'Boşlukta yalnız bir sinyal, sürüklenen akorlar, etrafında dönen yıldızlar ve çok uzun bir uzay yankısı.' },
+  { k: 'ruya', ad: 'Rüya / Dreamscape', not: 'Nostaljik, duygusal ambient: baştan sona dönen tek akor döngüsü, sekizlik nabız, akılda kalan bir motif; boğuk, sıcak ve dolgun. En iyisi 2-3 dk.' },
+  { k: 'ruya_yavas', ad: 'Rüya (slowed + reverb)', not: 'Aynı rüya, yavaşlatılmış: perde ve tempo birlikte iner, bir salon yankısı daha eklenir.' },
 ];
-const SURELER = [3, 5, 8, 10, 15, 20, 30, 45, 60];
+const SURELER = [2, 3, 5, 8, 10, 15, 20, 30, 45, 60];
 const TONLAR = ['otomatik', 'C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
 const DOGALAR: [string, string][] = [
   ['varsayilan', 'Tarzın kendi seçimi'], ['yok', 'Yok'], ['okyanus', 'Okyanus'], ['yagmur', 'Yağmur'], ['ruzgar', 'Rüzgâr'],

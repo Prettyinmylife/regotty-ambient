@@ -32,6 +32,7 @@ PADLER = {                                                                      
     "salomon": "Salomon.vital",
     "kalyan": "A Night in Kalyan.vital",
     "keystation": "Keystation.vital",                                           # mellow keys (lo-fi's Rhodes)
+    "korno": "Damped Horn.vital",                                               # a dark swelling horn (dreamscape's body)
 }
 
 
@@ -296,7 +297,7 @@ def bant(x, rng, wow_cent=2.5, flutter_cent=0.6, hiss_db=-200.0):
 # preset -> (wave, brightness, detune in cents): a saw for the analog pad, a softer saw for strings, darker spectra for
 # the deep / drone pads, a triangle for the gentle one
 PAD_SES = {"analog": ("testere", 1.0, 9.0), "yayli": ("yumusak", 1.1, 7.0), "derin": ("koyu", 0.7, 6.0),
-           "salomon": ("ucgen", 0.7, 5.0), "kalyan": ("koyu", 0.8, 5.0)}
+           "salomon": ("ucgen", 0.7, 5.0), "kalyan": ("koyu", 0.8, 5.0), "korno": ("koyu", 0.5, 4.0)}
 
 
 @lru_cache(maxsize=None)

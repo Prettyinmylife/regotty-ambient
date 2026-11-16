@@ -13,7 +13,7 @@ chain -- AI-music detectors find the marks a neural decoder leaves (ai_izi.py), 
 Delivered to the output folder (ayarlar.CIKTI, default ./cikti) as "<no> - <Title>.wav / .mp3" and its recipe
 "<no> - <Title>.json" -- the same recipe (style, length, seed, key) makes the same piece.
 """
-import argparse, json, re, shutil, subprocess, sys, time
+import argparse, copy, json, re, shutil, subprocess, sys, time
 from pathlib import Path
 
 import numpy as np
@@ -225,13 +225,47 @@ TARZLAR["kayip"] = dict(
          "yildiz": dict(cal="dongu:glokenspil,el_cani,psalteri", bus="canlar", db=-18, donme=True),
          "yaylilar": dict(cal="yaylilar", bus="yaylilar", db=-9)},
     doku=None)
+# dreamscape: the emotional / nostalgic ambient of the YouTube channel dreamscape.. -- 15 of its tracks measured (only
+# measured, never mixed in; the medians in data/referans_ruya.json): ~2-minute pieces on ONE 4-chord loop (it repeats
+# every 12-23 s), mostly minor; an eighth pulse under everything; a very dark sound (1.3 kHz -11 dB, 3 kHz -34 dB re
+# the mids: a low-passed wall) on a full low end (40-160 Hz +6..+9 dB), the lows centred; -14 LUFS; a quiet intro of
+# ~18 s, a plateau, a 13 s fade (LRA 12); no drums, no vocals, no crackle, no hiss; 9 of the 15 detuned 20-48 cents
+# (slowed down). Audiobox gives those references PQ 7.15 / CE 6.13: the muffled top costs PQ, by design.
+# Seed 23, 2.5 min, A/B: egim 0.18 -> 0.10 LRA 9.6 -> 11.5; the top shelf +3 dB and the pulse 3 dB up and drier kept
+# PQ 7.44-7.48 / CE 7.06-7.15 (the references' own median: 7.15 / 6.13)
+TARZLAR["ruya"] = dict(
+    ad="Rüya / Dreamscape", modlar=["aeolian", "aeolian", "aeolian", "dorian", "ionian", "lydian"], bpm=(78, 94),
+    akor_bar=2, dizi="ruya", tek_dizi=True, dongu_form=True, uret=0.0, egim=0.10,
+    uzay="Andromeda", salon=3.8, lufs=-14.0, parlaklik=3.0, ters=-11.0, acilis=True, acilis_hz=(380.0, 2400.0),
+    wow=4.0, kece=True, referans="ruya", esle_guc=0.85, esle_sinir=12.0, alt_mono=160.0, yan_db=-2.5,
+    kucuk_baslik=True, bus_lp={"pad": 2600.0, "arp": 3000.0, "piyano": 5000.0},
+    gonder={"pad": dict(uzay=-6), "arp": dict(salon=-10, uzay=-10, eko=-14), "piyano": dict(salon=-8, uzay=-8, eko=-12)},
+    partiler={
+        "pad": dict(tip="pad", aralik=(45, 69), ses=4, vel=0.5),
+        "pad2": dict(tip="pad", aralik=(52, 76), ses=3, vel=0.4, esik=0.8),
+        "nabiz": dict(tip="nabiz", aralik=(55, 76), bolumler=["A", "B", "C", "kapanis"], vel=0.38, esik=0.4),
+        "kanca": dict(tip="kanca", aralik=(62, 81), bolumler=["giris", "B", "C"]),
+        "bas": dict(tip="bas", aralik=(26, 38), vel=0.55, esik=0.3),
+        "govde": dict(tip="bas", aralik=(38, 50), vel=0.45, esik=0.3),
+    },
+    ses={"pad": dict(cal="vital:analog", bus="pad", db=-3), "pad2": dict(cal="vital:salomon", bus="pad", db=-9),
+         "nabiz": dict(cal="piyano", bus="arp", db=0), "kanca": dict(cal="piyano", bus="piyano", db=-2),
+         "bas": dict(cal="sub", bus="sub", db=-11), "govde": dict(cal="vital:korno", bus="govde", db=-8)},
+    doku=None)
+# the channel's "slowed + reverb": the same piece written faster and higher, then played slower (the whole mix
+# resampled, pitch and tempo together: 0.82-0.90 = 1.8-3.4 semitones down, off the 440 grid like 9 of the 15) and
+# washed in one more hall
+TARZLAR["ruya_yavas"] = {**copy.deepcopy(TARZLAR["ruya"]), "ad": "Rüya (slowed + reverb)", "bpm": (90, 104),
+                         "yavaslat": (0.82, 0.90), "yavas_salon": -9.0}
+for _p, _a in (("bas", (29, 41)), ("govde", (41, 53))):                         # the low parts written ~3 semitones up:
+    TARZLAR["ruya_yavas"]["partiler"][_p]["aralik"] = _a                        # the slowing takes them back down
 # where each bus sits and how much of it each space gets (dB re the bus); every return is band-limited
 BUSLAR = {"piyano": dict(salon=-9, uzay=-15, eko=-21), "yaylilar": dict(salon=-6, uzay=-11, eko=-99),
           "pad": dict(salon=-99, uzay=-10, eko=-99), "canlar": dict(salon=-8, uzay=-3, eko=-10),
           "doku": dict(salon=-99, uzay=-8, eko=-99), "sub": dict(salon=-99, uzay=-99, eko=-99),
           "kase": dict(salon=-9, uzay=-6, eko=-99), "arp": dict(salon=-7, uzay=-10, eko=-18),
           "ters": dict(salon=-99, uzay=-99, eko=-99), "davul": dict(salon=-18, uzay=-99, eko=-99),
-          "keys": dict(salon=-12, uzay=-17, eko=-24)}
+          "keys": dict(salon=-12, uzay=-17, eko=-24), "govde": dict(salon=-14, uzay=-16, eko=-99)}
 SIFAT = ["Quiet", "Still", "Slow", "Soft", "Pale", "Distant", "Gentle", "Silver", "Amber", "Northern", "Faint", "Drifting",
          "Velvet", "Weightless", "Golden", "Misty", "Winter", "Morning", "Evening", "Calm", "Open", "Wide", "Warm", "Clear",
          "Hidden", "Low", "Late", "Lucid", "Hushed", "Tender"]
@@ -247,7 +281,20 @@ KELIMELER = {"kayip": (["Lost", "Drifting", "Distant", "Silent", "Weightless", "
                         "Transmission", "Gravity", "Stardust", "Stars", "Eclipse", "Aurora", "Pulsar", "Constellation",
                         "Void", "Planet", "Drift", "Beacon", "Cosmos", "Meteor", "Sky", "Light"],
                        ["Beyond the Stars", "Far from Earth", "in Zero Gravity", "after the Last Signal", "between the Stars",
-                        "past the Moon", "at the Edge of the Sky", "in Deep Space", "Light Years Away", "out of Reach"])}
+                        "past the Moon", "at the Edge of the Sky", "in Deep Space", "Light Years Away", "out of Reach"]),
+             # the dreamscape channel's vocabulary (its titles' words counted: memories, lost, winter, dreams, alone,
+             # cold, silence, distant, rain, snow, fading...) -- words, never its titles; written in lower case there
+             "ruya": (["fading", "distant", "lost", "silent", "lonely", "cold", "empty", "quiet", "endless", "forgotten",
+                       "hollow", "pale", "soft", "broken", "last", "familiar", "sleepless", "drifting", "frozen", "hidden",
+                       "late", "weightless", "numb", "faded", "warm", "slow", "far"],
+                      ["memories", "dreams", "winter", "snow", "rain", "light", "nights", "hours", "rooms", "echoes",
+                       "silence", "skies", "stars", "waves", "letters", "places", "summers", "hallways", "mornings",
+                       "streets", "windows", "clouds", "years", "afternoons", "streetlights", "seasons", "tides"],
+                      ["we left behind", "of another life", "in the snow", "before sunrise", "after you", "at 4am",
+                       "from another room", "under water", "that never ended", "we used to know", "in slow motion",
+                       "far from home", "in the rain", "of a quiet town", "between dreams"],
+                      ["afterglow", "nostalgia", "solitude", "reverie", "stillness", "haze", "evermore", "lullaby",
+                       "homesick", "tidal", "overcast", "dusk", "nightfall", "wistful", "undertow"])}
 
 
 def log(m):
@@ -263,9 +310,16 @@ def lufs(x):
 
 
 def baslik_uret(rng, mevcut, kelimeler=None):
-    sifat, isim, zaman = kelimeler or (SIFAT, ISIM, ZAMAN)
+    """a title from the words (adjective noun / noun ending; a style with a fourth list sometimes takes one word)"""
+    sifat, isim, zaman = (kelimeler or (SIFAT, ISIM, ZAMAN))[:3]
+    tek = kelimeler[3] if kelimeler and len(kelimeler) > 3 else None
     for _ in range(200):
         r = rng.random()
+        if tek and r < 0.2:
+            b = str(rng.choice(tek))
+            if b.lower() not in mevcut:
+                return b
+            continue
         if r < 0.7:
             b = f"{rng.choice(sifat)} {rng.choice(isim)}"
         else:
@@ -480,6 +534,14 @@ def bus_isle(ad, x, tarz):
         x = run(plug(q, processing_mode="Natural Phase", band_1_used="Used", band_1_shape="Low Cut", band_1_frequency=120.0,
                      band_1_slope="12 dB/oct", band_2_used="Used", band_2_shape="High Cut", band_2_frequency=7000.0,
                      band_2_slope="12 dB/oct"), x)
+    elif ad == "govde":                                                         # the warm body under the pads (dreamscape)
+        x = run(plug(q, processing_mode="Natural Phase", band_1_used="Used", band_1_shape="Low Cut", band_1_frequency=35.0,
+                     band_1_slope="24 dB/oct", band_2_used="Used", band_2_shape="High Cut", band_2_frequency=420.0,
+                     band_2_slope="12 dB/oct"), x)
+    lp = tarz.get("bus_lp", {}).get(ad)
+    if lp:                                                                      # a style that darkens this bus
+        x = run(plug(q, processing_mode="Natural Phase", band_1_used="Used", band_1_shape="High Cut",
+                     band_1_frequency=float(lp), band_1_slope="12 dB/oct"), x)
     return x
 
 
@@ -512,12 +574,14 @@ def mekanlar(sends, skor, tarz):
     return out
 
 
-def esle(x, guc=ESLE_GUC, sinir=ESLE_SINIR):
+def esle(x, guc=ESLE_GUC, sinir=ESLE_SINIR, referans=None):
     """the reference-match EQ a mastering engineer reaches for (Pro-Q 4's EQ Match): the mix's 1/3-octave balance
-    (olc.bantlar) against the median of the 14 calm references, `guc` of the difference, each band within +-`sinir`
-    dB, smoothed over neighbours, 40 Hz - 16 kHz only, as one linear-phase FIR (no phase smear, its delay removed)"""
+    (olc.bantlar) against the median of the 14 calm references (or a style's own: data/referans_<name>.json), `guc`
+    of the difference, each band within +-`sinir` dB, smoothed over neighbours, 40 Hz - 16 kHz only, as one
+    linear-phase FIR (no phase smear, its delay removed)"""
     from scipy.signal import fftconvolve, firwin2
-    ref = np.array(json.loads(olc.REF.read_text(encoding="utf-8"))["bantlar"])
+    yol = olc.REF.with_name(f"referans_{referans}.json") if referans else olc.REF
+    ref = np.array(json.loads(yol.read_text(encoding="utf-8"))["bantlar"])
     d = np.clip(guc * (ref - np.array(olc.bantlar(x, SR))), -sinir, sinir)
     d = np.convolve(np.pad(d, 1, mode="edge"), np.ones(3) / 3, mode="valid")
     f = np.array(olc.MERKEZ)
@@ -529,15 +593,27 @@ def esle(x, guc=ESLE_GUC, sinir=ESLE_SINIR):
     return y, [round(float(v), 1) for v in d]
 
 
-def master(x, hedef, parlaklik, rng, esleme=True, alcak_gecis=None, wow=2.5):
+def alt_ortala(x, f):
+    """the lows in the centre (a mono maker): the side channel high-passed at f, 24 dB/oct"""
+    m, s = (x[0] + x[1]) / 2, sentez.hp((x[0] - x[1]) / 2, f, order=4)
+    return np.stack([m + s, m - s]).astype(np.float32)
+
+
+def master(x, hedef, parlaklik, rng, esleme=True, alcak_gecis=None, wow=2.5, referans=None, esle_guc=ESLE_GUC,
+           esle_sinir=ESLE_SINIR, alt_mono=None, yan_db=0.0, alt_kesim=28.0):
+    if yan_db:                                                                  # a narrower image (side gain)
+        m_, s_ = (x[0] + x[1]) / 2, (x[0] - x[1]) / 2 * 10 ** (yan_db / 20)
+        x = np.stack([m_ + s_, m_ - s_]).astype(np.float32)
     if esleme:                                                                  # toward the references first, then the
-        x, _ = esle(x)                                                          # style's own shelf keeps its colour
+        x, _ = esle(x, esle_guc, esle_sinir, referans)                          # style's own shelf keeps its colour
     ek = dict(band_3_used="Used", band_3_shape="High Cut", band_3_frequency=float(alcak_gecis),
               band_3_slope="12 dB/oct") if alcak_gecis else {}
     eq = plug("FabFilter/FabFilter Pro-Q 4.vst3", processing_mode="Natural Phase", band_1_used="Used", band_1_shape="Low Cut",
-              band_1_frequency=28.0, band_1_slope="24 dB/oct", band_2_used="Used", band_2_shape="High Shelf",
+              band_1_frequency=float(alt_kesim), band_1_slope="24 dB/oct", band_2_used="Used", band_2_shape="High Shelf",
               band_2_frequency=10000.0, band_2_q=0.7, band_2_gain=float(parlaklik), **ek)
     x = run(eq, x)
+    if alt_mono:
+        x = alt_ortala(x, alt_mono)
     x = sentez.bant(x, rng, wow_cent=wow)
     x = (x * 10 ** ((-20 - lufs(x)) / 20)).astype(np.float32)
     x = run(plug("FabFilter/FabFilter Pro-C 2.vst3", style="Mastering", threshold=-27.0, ratio=1.5, knee=18.0, attack=30.0,
@@ -662,7 +738,16 @@ PALETLER = {
     "kayip": {"ses.pad.cal": ["vital:analog", "vital:derin", "vital:salomon"],
               "ses.sinyal.cal": ["piyano", "piyano", "set:vibrafon", "set:el_cani"],
               "uzay": ["Triangulum", "Andromeda", "Great Annihilator", "Large Magellanic Cloud"]},
+    # dreamscape, seed 23 A/B: the piano hook scored best (PQ 7.44 / CE 7.10), a bell hook sits closest to the channel
+    # (band distance 2.8-3.5 dB vs 5.5, the top's air back) at PQ 7.30; Salomon PQ 7.51; Cirrus Major PQ 7.64 /
+    # CE 7.36 (darker); the harp pulse 7.17 / 6.81. Out: Vital plucks (PQ 6.42), Float Chords (6.19), Damped Horn pad
+    "ruya": {"ses.pad.cal": ["vital:analog", "vital:salomon"],
+             "ses.kanca": [dict(cal="piyano", bus="piyano", db=-2), dict(cal="piyano", bus="piyano", db=-2),
+                           dict(cal="set:vibrafon", bus="canlar", db=-2), dict(cal="set:el_cani", bus="canlar", db=-2)],
+             "ses.nabiz.cal": ["piyano", "piyano", "piyano", "set:arp"],
+             "uzay": ["Andromeda", "Cirrus Major", "Triangulum"]},
 }
+PALETLER["ruya_yavas"] = PALETLER["ruya"]
 
 
 def palet(ad, tarz, tohum):
@@ -689,6 +774,11 @@ def bolum(tarz, sure_s, tohum, ton, mod, bpm, doga, kat):
     """one movement: composed, played, mixed and mastered -> (stereo, the score, each part's level)"""
     rng = np.random.default_rng(tohum + 1)
     log("beste: armoni, form, melodi")
+    yavas = float(np.random.default_rng(tohum + 3).uniform(*tarz["yavaslat"])) if tarz.get("yavaslat") else None
+    if yavas:                                                                   # written shorter and higher: the slowing
+        sure_s *= yavas                                                         # brings both back (a key asked for is
+        if ton is not None:                                                     # met within half a semitone, off-grid)
+            ton = (ton + int(round(-12 * np.log2(yavas)))) % 12
     skor = beste.yaz(tarz, sure_s, tohum, ton=ton, mod=mod, bpm=bpm)
     oz = skor.ozet()
     log(f"beste: {oz['ton']}, {oz['bpm']} BPM, {len(skor.akorlar)} akor, {sum(oz['notalar'].values())} nota")
@@ -734,7 +824,7 @@ def bolum(tarz, sure_s, tohum, ton, mod, bpm, doga, kat):
     for ad in list(buslar):
         x = bus_isle(ad, buslar.pop(ad).astype(np.float32), tarz)
         if ad == "pad" and tarz.get("acilis"):
-            x = acilis(x, skor)
+            x = acilis(x, skor, *tarz.get("acilis_hz", (1500.0, 9000.0)))
         if kat:
             sf.write(kat / f"bus_{ad}.wav", x.T, SR, subtype="FLOAT")
         kuru += x
@@ -747,6 +837,16 @@ def bolum(tarz, sure_s, tohum, ton, mod, bpm, doga, kat):
             sf.write(kat / f"mekan_{k}.wav", v.T, SR, subtype="FLOAT")
         kuru += v
     del sends
+    if yavas:                                                                   # slowed + reverb: the whole mix played
+        import soxr                                                             # slower, then one more hall over it
+        log(f"miks: slowed x{yavas:.3f} ({12 * np.log2(yavas):+.2f} yarim ses) + reverb")
+        kuru = soxr.resample(kuru.T, SR, SR / yavas, quality="VHQ").T.astype(np.float32)
+        n = kuru.shape[1]
+        r = run(plug("FabFilter/FabFilter Pro-R 2.vst3", style="Modern", space=4.2, decay_rate=100.0, distance=60.0,
+                     brightness=-35.0, character=10.0, stereo_width=100.0, predelay=30.0, mix=100.0),
+                sentez.bp(kuru, 200.0, 7000.0))
+        kuru = (kuru + r * 10 ** (tarz.get("yavas_salon", -9.0) / 20)).astype(np.float32)
+        skor.yavaslatma = yavas
     if doga:
         log(f"miks: doga sesi ({doga})")
         d = doga_katmani(doga, n, rng)
@@ -755,7 +855,9 @@ def bolum(tarz, sure_s, tohum, ton, mod, bpm, doga, kat):
 
     log("master: EQ, bant, glue, Pro-L 2")
     m = master(kuru, tarz.get("lufs", -16.0), tarz.get("parlaklik", -1.5), rng, tarz.get("esle", True),
-               tarz.get("alcak_gecis"), tarz.get("wow", 2.5))
+               tarz.get("alcak_gecis"), tarz.get("wow", 2.5), referans=tarz.get("referans"),
+               esle_guc=tarz.get("esle_guc", ESLE_GUC), esle_sinir=tarz.get("esle_sinir", ESLE_SINIR),
+               alt_mono=tarz.get("alt_mono"), yan_db=tarz.get("yan_db", 0.0), alt_kesim=tarz.get("alt_kesim", 28.0))
     m = solma(m, 2.5, 10.0)
     # trim the silence after the last tail (-70 dBFS), keep half a second of room
     env = np.abs(m).max(0); on = env > 10 ** (-70 / 20)
@@ -813,7 +915,9 @@ def main(argv=None):
     cikis = Path(a.cikis); cikis.mkdir(parents=True, exist_ok=True)
     no = a.no or sonraki_no(cikis)
     mevcut = {re.sub(r"^\d+\s*-\s*", "", f.stem).lower() for f in cikis.glob("*.json")}
-    baslik = a.baslik.strip() or baslik_uret(rng, mevcut, KELIMELER.get(a.tarz))
+    baslik = a.baslik.strip() or baslik_uret(rng, mevcut, KELIMELER.get(a.tarz) or KELIMELER.get(tarz.get("dizi")))
+    if tarz.get("kucuk_baslik") and not a.baslik.strip():                       # the genre writes its titles lower case
+        baslik = baslik.lower()
     doga = tarz.get("doga") if a.doga is None else (None if a.doga == "yok" else a.doga)
     ton = None if a.ton in ("", "otomatik") else NOTA[a.ton]
     log(f"=== ambient {no}: {baslik} -- {tarz['ad']}, {a.dakika:g} dk, tohum {tohum}")
@@ -845,6 +949,11 @@ def main(argv=None):
         if gercek_tepe(m) > -0.9:                                               # two faded tails summed over a join
             m = run(plug("FabFilter/FabFilter Pro-L 2.vst3", style="Transparent", gain=0.0, output_level=-1.0,
                          oversampling="4x", true_peak_limiting=True), m)
+    if getattr(skor, "yavaslatma", None):                                       # slowed: what the listener hears
+        f = skor.yavaslatma; kay = -12 * np.log2(f)
+        son = (skor.tonik - kay) % 12; yakin = int(round(son)) % 12
+        oz["yavaslatma"] = {"oran": round(f, 3), "yarim_ses": round(-kay, 2), "bpm": round(skor.bpm * f, 1),
+                            "ton": f"{beste.NOTA[yakin]} {skor.mod} {int(round((son - round(son)) * 100)):+d} sent"}
     adi = f"{no} - {baslik}"
     wav = cikis / f"{adi}.wav"; mp3 = cikis / f"{adi}.mp3"
     sf.write(wav, m.T, SR, subtype="PCM_24")
