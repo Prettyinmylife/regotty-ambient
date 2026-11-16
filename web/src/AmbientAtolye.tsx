@@ -1,5 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Play, Pause, Download, Square, Loader2, X, RefreshCw, ShieldCheck, Package, Trash2 } from 'lucide-react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  Play, Pause, Download, Square, Loader2, X, RefreshCw, ShieldCheck, Package, Trash2, ChevronDown, Check, Sparkles, Clock,
+  Music, Leaf, ListFilter,
+} from 'lucide-react';
+import './AmbientAtolye.css';
 
 // The ambient generator: a style, a length, a key and a nature bed in, a calm instrumental out (`python -m ambient arayuz`
 // serves this page and runs ambient/uretici.py), delivered to the output folder (./cikti by default).
@@ -45,7 +49,91 @@ const sure = (ms: number) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
 const tarih = (t: number) => new Date(t).toLocaleString('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-const kutu = 'h-9 px-2 rounded-md border border-zinc-300 bg-white text-sm text-zinc-900 outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100';
+
+interface Secenek<T> { deger: T; ad: string; aciklama?: string; sayi?: number }
+
+// The page's dropdown (AmbientAtolye.css): a button that opens a list -- the select-only combobox of the WAI-ARIA
+// practices: arrows / Home / End move, Enter / Space pick, Escape closes, typing jumps to a name, a click outside closes
+function Secici<T extends string | number>({ etiket, ikon, deger, secenekler, onSec, kucuk = false, sag = false, genis = false }: {
+  etiket: string; ikon?: React.ReactNode; deger: T; secenekler: Secenek<T>[]; onSec: (d: T) => void;
+  kucuk?: boolean; sag?: boolean; genis?: boolean;
+}) {
+  const [acik, setAcik] = useState(false);
+  const [etkin, setEtkin] = useState(0);
+  const kok = useRef<HTMLDivElement>(null);
+  const yazilan = useRef({ metin: '', zaman: 0 });
+  const id = useId();
+  const secili = secenekler.findIndex((s) => s.deger === deger);
+
+  useEffect(() => {
+    if (!acik) return;
+    const disari = (e: MouseEvent) => { if (!kok.current?.contains(e.target as Node)) setAcik(false); };
+    document.addEventListener('mousedown', disari);
+    return () => document.removeEventListener('mousedown', disari);
+  }, [acik]);
+  useEffect(() => {
+    if (acik) document.getElementById(`${id}-${etkin}`)?.scrollIntoView({ block: 'nearest' });
+  }, [acik, etkin, id]);
+
+  const ac = () => { setEtkin(Math.max(0, secili)); setAcik(true); };
+  const sec = (i: number) => {
+    const s = secenekler[i];
+    if (s) onSec(s.deger);
+    setAcik(false);
+  };
+  const tus = (e: React.KeyboardEvent) => {
+    const n = secenekler.length;
+    if (!acik) {
+      if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) { e.preventDefault(); ac(); }
+      return;
+    }
+    if (e.key === 'ArrowDown') { e.preventDefault(); setEtkin((i) => Math.min(n - 1, i + 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setEtkin((i) => Math.max(0, i - 1)); }
+    else if (e.key === 'Home') { e.preventDefault(); setEtkin(0); }
+    else if (e.key === 'End') { e.preventDefault(); setEtkin(n - 1); }
+    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); sec(etkin); }
+    else if (e.key === 'Escape') { e.preventDefault(); setAcik(false); }
+    else if (e.key === 'Tab') setAcik(false);
+    else if (e.key.length === 1) {                                      // type-ahead: "r" -> Rüya
+      const y = yazilan.current; const simdi = Date.now();
+      y.metin = (simdi - y.zaman > 700 ? '' : y.metin) + e.key.toLocaleLowerCase('tr-TR'); y.zaman = simdi;
+      const j = secenekler.findIndex((s) => s.ad.toLocaleLowerCase('tr-TR').startsWith(y.metin));
+      if (j >= 0) setEtkin(j);
+    }
+  };
+
+  return (
+    <div ref={kok} className="amb-secici" data-acik={acik} data-boyut={kucuk ? 'kucuk' : undefined}>
+      <button
+        type="button" role="combobox" aria-haspopup="listbox" aria-expanded={acik} aria-controls={`${id}-liste`}
+        aria-activedescendant={acik ? `${id}-${etkin}` : undefined} aria-label={etiket}
+        className="amb-secici-buton" onClick={() => (acik ? setAcik(false) : ac())} onKeyDown={tus}
+      >
+        {ikon && <span className="amb-secici-ikon">{ikon}</span>}
+        <span className="amb-secici-deger">{secenekler[secili]?.ad ?? ''}</span>
+        <ChevronDown size={15} className="amb-secici-ok" />
+      </button>
+      {acik && (
+        <ul id={`${id}-liste`} role="listbox" aria-label={etiket} className="amb-menu" data-sag={sag || undefined} data-genis={genis || undefined}>
+          {secenekler.map((s, i) => (
+            <li
+              key={String(s.deger)} id={`${id}-${i}`} role="option" aria-selected={i === secili} data-etkin={i === etkin}
+              aria-label={s.ad} aria-describedby={s.aciklama ? `${id}-${i}-a` : undefined}
+              className="amb-secenek" onMouseEnter={() => setEtkin(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => sec(i)}
+            >
+              <Check size={14} className="amb-secenek-tik" aria-hidden />
+              <span className="amb-secenek-metin">
+                <span className="amb-secenek-ad">{s.ad}</span>
+                {s.aciklama && <span id={`${id}-${i}-a`} className="amb-secenek-aciklama">{s.aciklama}</span>}
+              </span>
+              {s.sayi !== undefined && <span className="amb-secenek-sayi" aria-hidden>{s.sayi}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 export const AmbientAtolye: React.FC = () => {
   const [tarz, setTarz] = useState<Tarz>('piyano');
@@ -163,12 +251,13 @@ export const AmbientAtolye: React.FC = () => {
   };
 
   const secili = TARZLAR.find((x) => x.k === tarz)!;
-  // the styles the list holds, in the menu's order, for the filter chips
+  // the styles the list holds, in the menu's order, for the filter menu (a style whose pieces were all deleted drops out)
   const tarzlarListede = TARZLAR.map((x) => x.ad).filter((ad) => parcalar.some((p) => p.tarz === ad));
-  const gorunen = filtre ? parcalar.filter((p) => p.tarz === filtre) : parcalar;
+  const suzgec = filtre && tarzlarListede.includes(filtre) ? filtre : '';
+  const gorunen = suzgec ? parcalar.filter((p) => p.tarz === suzgec) : parcalar;
 
   return (
-    <div className="h-full w-full overflow-y-auto flex flex-col bg-white dark:bg-[#09090b] text-zinc-900 dark:text-zinc-100">
+    <div className="amb-sayfa h-full w-full overflow-y-auto flex flex-col bg-white dark:bg-[#09090b] text-zinc-900 dark:text-zinc-100">
       <div className="w-full max-w-3xl mx-auto px-6 py-10 flex-1">
         <header className="mb-8">
           <h1 className="text-2xl font-semibold tracking-tight">Ambient</h1>
@@ -178,42 +267,46 @@ export const AmbientAtolye: React.FC = () => {
           </p>
         </header>
 
-        <form onSubmit={gonder} className="grid grid-cols-2 sm:grid-cols-[1.4fr_0.8fr_0.9fr_1.2fr] gap-2 items-end">
-          <label className="flex flex-col gap-1 col-span-2 sm:col-span-1">
-            <span className="text-xs text-zinc-500 dark:text-zinc-400">Tarz</span>
-            <select value={tarz} onChange={(e) => setTarz(e.target.value as Tarz)} className={kutu}>
-              {TARZLAR.map((x) => <option key={x.k} value={x.k}>{x.ad}</option>)}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-xs text-zinc-500 dark:text-zinc-400">Süre</span>
-            <select value={dakika} onChange={(e) => setDakika(Number(e.target.value))} className={kutu}>
-              {SURELER.map((m) => <option key={m} value={m}>{m} dk</option>)}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-xs text-zinc-500 dark:text-zinc-400">Ton</span>
-            <select value={ton} onChange={(e) => setTon(e.target.value)} className={kutu}>
-              {TONLAR.map((t) => <option key={t} value={t}>{t === 'otomatik' ? 'Otomatik' : t}</option>)}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 col-span-2 sm:col-span-1">
-            <span className="text-xs text-zinc-500 dark:text-zinc-400">Doğa sesi</span>
-            <select value={doga} onChange={(e) => setDoga(e.target.value)} className={kutu}>
-              {DOGALAR.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 col-span-2 sm:col-span-3">
-            <span className="text-xs text-zinc-500 dark:text-zinc-400">Başlık (boş bırakırsan parça kendine bir ad seçer)</span>
+        <form onSubmit={gonder} className="grid grid-cols-2 sm:grid-cols-[1.4fr_0.8fr_0.9fr_1.2fr] gap-x-2 gap-y-3 items-end">
+          <div className="col-span-2 sm:col-span-1">
+            <span className="amb-etiket">Tarz</span>
+            <Secici
+              etiket="Tarz" ikon={<Sparkles size={14} />} deger={tarz} onSec={setTarz} genis
+              secenekler={TARZLAR.map((x) => ({ deger: x.k, ad: x.ad, aciklama: x.not }))}
+            />
+          </div>
+          <div>
+            <span className="amb-etiket">Süre</span>
+            <Secici
+              etiket="Süre" ikon={<Clock size={14} />} deger={dakika} onSec={setDakika}
+              secenekler={SURELER.map((m) => ({ deger: m, ad: `${m} dk` }))}
+            />
+          </div>
+          <div>
+            <span className="amb-etiket">Ton</span>
+            <Secici
+              etiket="Ton" ikon={<Music size={14} />} deger={ton} onSec={setTon}
+              secenekler={TONLAR.map((t) => ({ deger: t, ad: t === 'otomatik' ? 'Otomatik' : t }))}
+            />
+          </div>
+          <div className="col-span-2 sm:col-span-1">
+            <span className="amb-etiket">Doğa sesi</span>
+            <Secici
+              etiket="Doğa sesi" ikon={<Leaf size={14} />} deger={doga} onSec={setDoga} sag
+              secenekler={DOGALAR.map(([k, v]) => ({ deger: k, ad: v }))}
+            />
+          </div>
+          <label className="col-span-2 sm:col-span-3">
+            <span className="amb-etiket">Başlık (boş bırakırsan parça kendine bir ad seçer)</span>
             <input
               value={baslik} onChange={(e) => setBaslik(e.target.value)} placeholder="Quiet Harbor" maxLength={60}
-              className="h-9 px-3 rounded-md border border-zinc-300 bg-white text-sm text-zinc-900 placeholder:text-zinc-400 outline-none focus:border-zinc-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-zinc-400"
+              className="amb-alan"
             />
           </label>
           <button
             type="submit"
             disabled={gonderiliyor || !!calisan}
-            className="h-9 px-4 col-span-2 sm:col-span-1 rounded-md text-sm font-medium bg-zinc-900 text-white hover:bg-zinc-700 dark:bg-white dark:text-black dark:hover:bg-zinc-200 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-400 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-500"
+            className="h-10 px-4 col-span-2 sm:col-span-1 rounded-xl text-sm font-medium bg-zinc-900 text-white hover:bg-zinc-700 dark:bg-white dark:text-black dark:hover:bg-zinc-200 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-400 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-500"
           >
             {gonderiliyor ? <Loader2 size={16} className="animate-spin mx-auto" /> : 'Üret'}
           </button>
@@ -270,27 +363,22 @@ export const AmbientAtolye: React.FC = () => {
         )}
 
         <section className="mt-10">
-          <div className="flex items-baseline justify-between mb-2">
-            <h2 className="text-sm font-medium">Parçalar</h2>
-            <span className="text-xs text-zinc-400 tabular-nums">{gorunen.length}</span>
+          <div className="flex items-center justify-between gap-3 mb-3">
+            <h2 className="text-sm font-medium">
+              Parçalar <span className="ml-1 text-xs font-normal text-zinc-400 tabular-nums">{gorunen.length}</span>
+            </h2>
+            {tarzlarListede.length > 1 && (
+              <div className="w-56 max-w-[60%]">
+                <Secici
+                  etiket="Parçaları tarza göre süz" ikon={<ListFilter size={14} />} deger={suzgec} onSec={setFiltre} kucuk sag
+                  secenekler={[
+                    { deger: '', ad: 'Tümü', sayi: parcalar.length },
+                    ...tarzlarListede.map((ad) => ({ deger: ad, ad, sayi: parcalar.filter((p) => p.tarz === ad).length })),
+                  ]}
+                />
+              </div>
+            )}
           </div>
-          {tarzlarListede.length > 1 && (
-            <div className="flex flex-wrap gap-1.5 mb-3">
-              {['', ...tarzlarListede].map((t) => (
-                <button
-                  key={t || 'tumu'}
-                  onClick={() => setFiltre(t)}
-                  className={`h-7 px-2.5 rounded-md text-xs border transition-colors ${
-                    filtre === t
-                      ? 'border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-black'
-                      : 'border-zinc-200 text-zinc-600 hover:border-zinc-400 dark:border-white/10 dark:text-zinc-400 dark:hover:border-zinc-500'
-                  }`}
-                >
-                  {t || 'Tümü'}
-                </button>
-              ))}
-            </div>
-          )}
           {gorunen.length === 0 ? (
             <p className="text-sm text-zinc-500 dark:text-zinc-400 py-6">Henüz bir parça yok.</p>
           ) : (
