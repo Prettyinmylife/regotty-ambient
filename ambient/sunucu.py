@@ -29,7 +29,7 @@ Playlist Studio (liste.py, spotify.py; sandwich, names and cover work without Sp
                                       ones last) and the artists you blocked
   POST /api/ambient/liste/engelle     {sanatci, kaldir} -> the auto fill never picks that artist (or does again)
   POST /api/ambient/liste/kaydet      {ad, tema, uris} -> a playlist you made by hand from the copied list, remembered
-  GET  /api/ambient/liste/kapak       ?ad=&tohum=&yazi= -> the cover (640x640 JPEG)
+  GET  /api/ambient/liste/kapak       ?ad=&tohum=&yazi=&stil=ikon|manzara&tema= -> the cover (640x640 JPEG)
   GET  /api/ambient/yayin             each piece's release state (<output>/_yayin.json) and this week's uploads
   POST /api/ambient/yayin             {no, durum?, spotify?} -> a state set / a Spotify link pasted
 Jobs are kept in .gecici/isler/isler.json; a job's stage is the last line of its log.
@@ -499,16 +499,18 @@ def _isim(g):
 _kapaklar = {}
 
 
-def _kapak(ad, tohum, yazi):
+def _kapak(ad, tohum, yazi, stil=None, tema=None):
     try:
         tohum = int(tohum) if tohum not in (None, "") else None
     except (TypeError, ValueError):
         tohum = None
-    anahtar = (str(ad)[:liste.AD_SINIR], tohum, bool(yazi))
+    stil = stil if stil in liste.KAPAK_STILLERI else "manzara"
+    tema = tema if stil == "ikon" and tema in liste.TEMALAR else None
+    anahtar = (str(ad)[:liste.AD_SINIR], tohum, bool(yazi), stil, tema)
     with _kilit:
         if anahtar in _kapaklar:
             return _kapaklar[anahtar]
-    veri, _ = liste.kapak_jpeg(anahtar[0], tohum, anahtar[2])
+    veri, _ = liste.kapak_jpeg(anahtar[0], tohum, anahtar[2], stil=stil, tema=tema)
     with _kilit:
         if len(_kapaklar) > 16:
             _kapaklar.pop(next(iter(_kapaklar)))
@@ -533,7 +535,7 @@ def _olustur(g):
     kapak = g.get("kapak")
     jpeg = None
     if isinstance(kapak, dict):
-        jpeg = _kapak(ad, kapak.get("tohum"), kapak.get("yazi"))
+        jpeg = _kapak(ad, kapak.get("tohum"), kapak.get("yazi"), kapak.get("stil"), kapak.get("tema") or g.get("tema"))
     kod, v = _spotify(spotify.liste_olustur, ad, aciklama, uris, bool(g.get("herkeseAcik")), jpeg)
     if kod == 403:
         v["uriListesi"] = "\n".join(liste.uri_normalize(u) for u in uris)
@@ -720,7 +722,8 @@ class Isleyici(BaseHTTPRequestHandler):
             return self._json(*_gecmis())
         if yol == "/api/ambient/liste/kapak":
             try:
-                veri = _kapak((q.get("ad") or [""])[0], (q.get("tohum") or [None])[0], (q.get("yazi") or ["0"])[0] == "1")
+                veri = _kapak((q.get("ad") or [""])[0], (q.get("tohum") or [None])[0], (q.get("yazi") or ["0"])[0] == "1",
+                              (q.get("stil") or [None])[0], (q.get("tema") or [None])[0])
             except Exception as e:                                              # noqa: BLE001
                 return self._json(500, {"error": f"Kapak çizilemedi: {e}"})
             return self._bayt(veri, "image/jpeg")

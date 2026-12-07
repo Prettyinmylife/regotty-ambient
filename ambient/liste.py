@@ -818,11 +818,20 @@ def aciklama_uret(tema="uyku", tohum=None, parca_sayisi=None, sure_dk=None, sana
 
 
 # ---- the cover -----------------------------------------------------------------------------------------------------
-def kapak_jpeg(ad="", tohum=None, yazi=False, n=640):
-    """the playlist's cover: kapak.ciz_liste_kapagi (a painted landscape, no artist; the name only if asked), as a
-    JPEG whose base64 fits Spotify's 256 KB -> (bytes, info)"""
-    import kapak
-    img, info = kapak.ciz_liste_kapagi(ad, tohum_al(tohum, [{"uri": f"kapak:{ad}"}]), n=n, yazi=yazi)
+KAPAK_STILLERI = ("ikon", "manzara")
+
+
+def kapak_jpeg(ad="", tohum=None, yazi=False, n=640, stil="manzara", tema=None):
+    """the playlist's cover, as a JPEG whose base64 fits Spotify's 256 KB -> (bytes, info). Two styles, both drawn
+    here: "manzara", kapak.ciz_liste_kapagi (a painted landscape; the name only if asked), and "ikon",
+    ikon_kapak.ciz_ikonlu_kapak (a gradient in the type's colours, one big glyph for the type, the name low)"""
+    tohum = tohum_al(tohum, [{"uri": f"kapak:{ad}"}])
+    if stil == "ikon":
+        import ikon_kapak
+        img, info = ikon_kapak.ciz_ikonlu_kapak(ad, tema if tema in TEMALAR else "ambient", tohum, n=n, yazi=yazi)
+    else:
+        import kapak
+        img, info = kapak.ciz_liste_kapagi(ad, tohum, n=n, yazi=yazi)
     for q in (90, 85, 80, 75, 70, 60, 50):
         b = io.BytesIO()
         img.save(b, "JPEG", quality=q, optimize=True, progressive=False)

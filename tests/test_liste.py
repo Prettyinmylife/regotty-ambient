@@ -218,6 +218,26 @@ def test_kapak():
     assert liste.kapak_jpeg("Deep Sleep", 3)[0] == liste.kapak_jpeg("Deep Sleep", 3)[0]
 
 
+def test_ikonlu_kapak():
+    from PIL import Image
+    import io
+    gorulen = set()
+    for tema in liste.TEMALAR:
+        veri, info = liste.kapak_jpeg("Slow Night · Soft Piano", 7, yazi=True, stil="ikon", tema=tema)
+        assert veri[:3] == b"\xff\xd8\xff" and len(base64.b64encode(veri)) <= 256 * 1024, tema
+        img = Image.open(io.BytesIO(veri))
+        assert img.size == (640, 640) and info["stil"] == "ikon" and info["tema"] == tema
+        assert img.convert("L").resize((1, 1), Image.BOX).getpixel((0, 0)) > 20     # not blank
+        gorulen.add(info["ikon"])
+    assert len(gorulen) == len(liste.TEMALAR)                                         # one glyph per type
+    a = liste.kapak_jpeg("Rainy Night", 5, yazi=True, stil="ikon", tema="yagmur")[0]
+    assert a == liste.kapak_jpeg("Rainy Night", 5, yazi=True, stil="ikon", tema="yagmur")[0]   # same seed, same cover
+    assert a != liste.kapak_jpeg("Rainy Night", 5, yazi=False, stil="ikon", tema="yagmur")[0]
+    assert a != liste.kapak_jpeg("Rainy Night", 6, yazi=True, stil="ikon", tema="yagmur")[0]
+    assert liste.kapak_jpeg("X", 1, stil="ikon", tema="yok")[1]["tema"] == "ambient"  # an unknown type: ambient
+    assert liste.kapak_jpeg("X", 1, stil="ikon")[0] != liste.kapak_jpeg("X", 1)[0]      # the landscape stays default
+
+
 def test_yayin_durumu():
     with tempfile.TemporaryDirectory() as d, mock.patch.object(liste.ayarlar, "CIKTI", Path(d)), \
             mock.patch.object(liste.ayarlar, "PAKET", Path(d) / "paket"):

@@ -109,6 +109,12 @@ def test_sandwich_isim_kapak():
         assert k == 400
         k, veri, h = iste(port, "GET", "/api/ambient/liste/kapak?ad=Deep%20Sleep&tohum=5&yazi=1")
         assert k == 200 and h["Content-Type"] == "image/jpeg" and veri[:3] == b"\xff\xd8\xff" and len(veri) < 192 * 1024
+        k, ikon, h = iste(port, "GET", "/api/ambient/liste/kapak?ad=Deep%20Sleep&tohum=5&yazi=1&stil=ikon&tema=uyku")
+        assert k == 200 and h["Content-Type"] == "image/jpeg" and ikon[:3] == b"\xff\xd8\xff" and ikon != veri
+        k, baska, _ = iste(port, "GET", "/api/ambient/liste/kapak?ad=Deep%20Sleep&tohum=5&yazi=1&stil=ikon&tema=gurultu")
+        assert k == 200 and baska != ikon                                             # the type's glyph and colours
+        k, bilinmez, _ = iste(port, "GET", "/api/ambient/liste/kapak?ad=Deep%20Sleep&tohum=5&yazi=1&stil=garip")
+        assert k == 200 and bilinmez == veri                                          # an unknown style: the landscape
 
 
 def test_olustur():

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Search, Plus, X, Lock, LockOpen, GripVertical, Shuffle, Copy, Send, Loader2, Link2, ListMusic, Sparkles, ImageIcon,
   TriangleAlert, ExternalLink, Rocket, Music, Disc3, Check, SlidersHorizontal, ShieldCheck, RefreshCcw, WandSparkles,
-  ListPlus, Users, Ban,
+  ListPlus, Users, Ban, Shapes, Mountain,
 } from 'lucide-react';
 import { useVeri } from '../baglam';
 import type { Gecmis, Ihlal, Istatistik, PListe, SParca, Sandvic } from '../ortak/api';
@@ -34,6 +34,8 @@ interface Durum {
   kural: { minAralik: number; basKoru: number; sonKoru: number };
   uzunluk: number;                                // the playlist's length, in tracks
   hedefSure: number;                              // minutes it should last at least: a night's sleep and 40 more
+  kapakStil: 'ikon' | 'manzara';                  // the cover: the type's glyph on a gradient, or a painted landscape
+  ikonYazi: boolean;                              // the name on the icon cover (kapakYazi: on the landscape)
   kendiElle: Record<string, boolean>;             // own tracks ticked / unticked by hand (else: the ones of this theme)
   havuz: { ad: string; uris: string[] }[];        // the auto fill's pool: one entry per playlist pasted
   koru: boolean;                                  // auto fill keeps the tracks already on the list
@@ -51,7 +53,7 @@ const yeniTohum = () => Math.floor(Math.random() * 2_000_000_000) + 1;
 const ilkDurum = (): Durum => ({
   taninmis: [], oran: 0.12, tohum: yeniTohum(), sira: null, tema: 'uyku', ad: '', aciklama: '',
   kapakTohum: yeniTohum(), kapakYazi: false, herkeseAcik: false, kural: { minAralik: 5, basKoru: 3, sonKoru: 2 },
-  uzunluk: 200, hedefSure: HEDEF_SURE, kendiElle: {}, havuz: [], koru: true,
+  uzunluk: 200, hedefSure: HEDEF_SURE, kapakStil: 'ikon', ikonYazi: true, kendiElle: {}, havuz: [], koru: true,
 });
 const TEMA_SIRA = ['uyku', 'ambient', 'gurultu', 'piyano', 'yagmur', 'meditasyon', 'odak'];
 const TEMA_AD: Record<string, string> = {
@@ -357,7 +359,9 @@ function Taslak({ tema, onOzet }: { tema: string; onOzet: (t: string, n: number)
     });
   }, [adG, acG, sanatcilar]);
   const kapakAd = useGecikmeli(d.ad, 900);
-  const kapakUrl = `/api/ambient/liste/kapak?ad=${encodeURIComponent(kapakAd)}&tohum=${d.kapakTohum}&yazi=${d.kapakYazi ? 1 : 0}`;
+  const kapakYazisi = d.kapakStil === 'ikon' ? d.ikonYazi : d.kapakYazi;
+  const kapakUrl = `/api/ambient/liste/kapak?ad=${encodeURIComponent(kapakAd)}&tohum=${d.kapakTohum}&yazi=${kapakYazisi ? 1 : 0}`
+    + `&stil=${d.kapakStil}&tema=${tema}`;
   const [kapakYukleniyor, setKapakYukleniyor] = useState(true);
   useEffect(() => setKapakYukleniyor(true), [kapakUrl]);
 
@@ -383,7 +387,7 @@ function Taslak({ tema, onOzet }: { tema: string; onOzet: (t: string, n: number)
   const gonder = async () => {
     setGonderiliyor(true); setSonuc(null);
     const r = await api<{ link: string; eklenen: number; kapak: string | null }>('/api/ambient/liste/olustur', {
-      ad: d.ad.trim(), aciklama: d.aciklama.trim(), uris, herkeseAcik: d.herkeseAcik, kapak: { tohum: d.kapakTohum, yazi: d.kapakYazi }, sanatcilar, tema,
+      ad: d.ad.trim(), aciklama: d.aciklama.trim(), uris, herkeseAcik: d.herkeseAcik, kapak: { tohum: d.kapakTohum, yazi: kapakYazisi, stil: d.kapakStil, tema }, sanatcilar, tema,
     });
     setGonderiliyor(false);
     if (r.ok) {
@@ -837,14 +841,21 @@ function Taslak({ tema, onOzet }: { tema: string; onOzet: (t: string, n: number)
 
         <div className="flex flex-col gap-5">
           <Kart baslik="Kapak" ikon={<ImageIcon size={15} />} id="kapak" govdeSinif="p-4 flex flex-col gap-3">
+            <div className="flex gap-1.5" role="group" aria-label="Kapak stili">
+              {([['ikon', 'İkonlu', <Shapes key="i" size={13} aria-hidden />], ['manzara', 'Manzara', <Mountain key="m" size={13} aria-hidden />]] as const).map(([s, ad, ik]) => (
+                <button key={s} className={`dugme dugme-kucuk flex-1 ${d.kapakStil === s ? 'dugme-ana' : ''}`} aria-pressed={d.kapakStil === s}
+                  onClick={() => guncelle({ kapakStil: s })}>{ik} {ad}</button>
+              ))}
+            </div>
             <div className="relative aspect-square rounded-xl overflow-hidden cam-ic">
-              <img src={kapakUrl} alt={`Playlist kapağı önizlemesi${d.kapakYazi ? `: ${kapakAd}` : ''}`} className="w-full h-full object-cover"
+              <img src={kapakUrl} alt={`Playlist kapağı önizlemesi (${d.kapakStil === 'ikon' ? `${TEMA_AD[tema]} ikonu` : 'manzara'})${kapakYazisi ? `: ${kapakAd}` : ''}`} className="w-full h-full object-cover"
                 onLoad={() => setKapakYukleniyor(false)} onError={() => setKapakYukleniyor(false)} />
               {kapakYukleniyor && <div className="absolute inset-0 grid place-items-center bg-black/30"><Loader2 size={20} className="animate-spin vurgu" aria-label="Kapak çiziliyor" /></div>}
             </div>
             <div className="flex items-center justify-between gap-2">
               <label className="flex items-center gap-2 text-xs soluk cursor-pointer">
-                <input type="checkbox" checked={d.kapakYazi} onChange={(e) => guncelle({ kapakYazi: e.target.checked })} className="accent-[var(--vurgu-koyu)]" />
+                <input type="checkbox" checked={kapakYazisi} className="accent-[var(--vurgu-koyu)]"
+                  onChange={(e) => guncelle(d.kapakStil === 'ikon' ? { ikonYazi: e.target.checked } : { kapakYazi: e.target.checked })} />
                 Adı kapağa yaz
               </label>
               <button className="dugme dugme-kucuk" onClick={() => guncelle({ kapakTohum: yeniTohum() })}><RefreshCcw size={12} aria-hidden /> Başka kapak</button>
