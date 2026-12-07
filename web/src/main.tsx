@@ -1,10 +1,11 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { AmbientAtolye } from './AmbientAtolye';
+import App from './App';
 import './index.css';
+import './tema.css';
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <AmbientAtolye />
+    <App />
   </React.StrictMode>,
 );

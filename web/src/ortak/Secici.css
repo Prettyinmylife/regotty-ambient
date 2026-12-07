@@ -1,36 +1,19 @@
-/* The Ambient page's own controls: the dropdowns (Secici), the title field and the piece filter. Colours are
-   variables on the page root, light by default and dark when the system is. */
+/* The dropdown (Secici), the text fields and the small caps labels. Colours come from the theme (tema.css): the page
+   is dark first, so these read the theme's variables instead of choosing light or dark themselves. */
 .amb-sayfa {
-  --amb-kenar: #e4e4e7;
-  --amb-kenar-guclu: #a1a1aa;
-  --amb-zemin: #ffffff;
-  --amb-zemin-alt: #f8f8f9;
-  --amb-yazi: #18181b;
-  --amb-soluk: #71717a;
-  --amb-hover: #f4f4f5;
-  --amb-halka: rgba(24, 24, 27, 0.09);
-  --amb-parlak: rgba(255, 255, 255, 0.9);
-  --amb-menu: rgba(255, 255, 255, 0.97);
-  --amb-golge: 0 18px 40px -16px rgba(24, 24, 27, 0.28), 0 6px 14px -8px rgba(24, 24, 27, 0.14);
-  --amb-tik: #18181b;
-  --amb-rozet: #f4f4f5;
-}
-@media (prefers-color-scheme: dark) {
-  .amb-sayfa {
-    --amb-kenar: rgba(255, 255, 255, 0.09);
-    --amb-kenar-guclu: rgba(255, 255, 255, 0.24);
-    --amb-zemin: #18181b;
-    --amb-zemin-alt: #121214;
-    --amb-yazi: #f4f4f5;
-    --amb-soluk: #a1a1aa;
-    --amb-hover: rgba(255, 255, 255, 0.06);
-    --amb-halka: rgba(255, 255, 255, 0.08);
-    --amb-parlak: rgba(255, 255, 255, 0.04);
-    --amb-menu: rgba(24, 24, 27, 0.96);
-    --amb-golge: 0 24px 48px -18px rgba(0, 0, 0, 0.8), 0 8px 18px -10px rgba(0, 0, 0, 0.6);
-    --amb-tik: #fafafa;
-    --amb-rozet: rgba(255, 255, 255, 0.07);
-  }
+  --amb-kenar: var(--kenar);
+  --amb-kenar-guclu: var(--kenar-guclu);
+  --amb-zemin: rgba(30, 33, 48, 0.7);
+  --amb-zemin-alt: rgba(20, 22, 33, 0.7);
+  --amb-yazi: var(--yazi);
+  --amb-soluk: var(--soluk);
+  --amb-hover: rgba(165, 180, 252, 0.09);
+  --amb-halka: rgba(165, 180, 252, 0.18);
+  --amb-parlak: rgba(255, 255, 255, 0.04);
+  --amb-menu: rgba(17, 19, 30, 0.97);
+  --amb-golge: 0 24px 48px -18px rgba(0, 0, 0, 0.85), 0 8px 18px -10px rgba(0, 0, 0, 0.6);
+  --amb-tik: var(--vurgu);
+  --amb-rozet: rgba(255, 255, 255, 0.07);
 }
 
 .amb-etiket {
@@ -185,3 +168,6 @@
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
+
+textarea.amb-alan { height: auto; min-height: 4.5rem; padding: 0.5rem 0.75rem; resize: vertical; line-height: 1.35rem; }
+.amb-alan[aria-invalid='true'] { border-color: rgba(252, 165, 165, 0.6); }
