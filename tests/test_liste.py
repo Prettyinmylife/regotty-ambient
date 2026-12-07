@@ -246,6 +246,71 @@ def test_yayin_durumu():
         assert (Path(d) / "_yayin.json").exists()
 
 
+# ---- auto fill ----------------------------------------------------------------------------------------------------
+def _u(i):
+    return f"spotify:track:{i:022d}"
+
+
+def test_hedef_taninmis():
+    assert liste.hedef_taninmis(4, 0.12) == 29 and liste.hedef_taninmis(0) == 30
+    assert liste.hedef_taninmis(6, 0.25) == 30                                     # the rules want more than the ratio
+    assert liste.hedef_taninmis(500, 0.05) == 200                                  # capped
+    for k in range(1, 11):
+        for oran in (0.05, 0.08, 0.12, 0.18, 0.25):
+            F = liste.hedef_taninmis(k, oran)
+            kendi = [{"uri": _u(10_000 + i), "sanatcilar": ["Ben"]} for i in range(k)]
+            tan = [{"uri": _u(i), "sanatcilar": [f"S{i}"]} for i in range(F)]
+            r = liste.sandwich(kendi, tan, oran=oran, tohum=k)
+            ist = r["istatistik"]
+            assert ist["yerlesen_kendi"] == k and ist["hedef_taninmis"] == F and r["ihlaller"] == [], (k, oran, F)
+            if F > 3 + 2 + (k - 1) * 5:                                            # the ratio decided: none nearer
+                assert all(abs(k / (F + k) - oran) <= abs(k / (f + k) - oran) + 1e-12 for f in (F - 1, F + 1)), (k, oran)
+
+
+def test_havuz_sirala():
+    a = [f"https://open.spotify.com/track/{i:022d}?si=x" for i in range(5)]
+    b = [_u(3), _u(9), "https://open.spotify.com/album/" + "1" * 22, _u(9), "çöp", _u(0)]
+    h = liste.havuz_sirala([a, "\n".join(b)])
+    assert [x["uri"] for x in h] == [_u(0), _u(3), _u(1), _u(9), _u(2), _u(4)]  # in both first, then nearer a top
+    assert [x["kac"] for x in h] == [2, 2, 1, 1, 1, 1] and h[1]["sira"] == 0
+    assert liste.havuz_sirala([]) == [] and liste.havuz_sirala([["çöp"]]) == []
+
+
+def test_secim():
+    kendi = [{"uri": _u(100), "sanatcilar": ["Moonlit Example"]}]
+    mevcut = [{"uri": _u(1), "ad": "Weightless", "sanatcilar": ["Band A"]}]
+    s = liste.Secim(4, kendi=kendi, kendi_sanatcilar=["Takma Ad"], mevcut=mevcut, sanatci_sinir=2)
+    assert s.elenir(_u(100)) and s.elenir(_u(1)) and s.elenir("çöp") and not s.elenir(_u(50))
+    adaylar = [
+        {"uri": _u(1), "ad": "x", "sanatcilar": ["Z"]},                            # already on the list
+        {"uri": _u(100), "ad": "mine", "sanatcilar": ["Q"]},                       # my own track
+        {"uri": _u(2), "ad": "Song", "sanatcilar": ["moonlit example"]},           # my artist (case ignored)
+        {"uri": _u(3), "ad": "Other", "sanatcilar": ["Takma Ad"]},                 # my other artist name
+        {"uri": _u(4), "ad": "Weightless ", "sanatcilar": ["Band A"]},             # the same recording, another release
+        {"uri": _u(5), "ad": "Short", "sanatcilar": ["B"], "sure_ms": 30_000},     # under a minute
+        {"uri": _u(6), "ad": "A2", "sanatcilar": ["Band A"], "sure_ms": 200_000},  # Band A's 2nd: fine
+        {"uri": _u(7), "ad": "A3", "sanatcilar": ["Band A"]},                      # Band A's 3rd: over the limit
+        {"uri": _u(8), "ad": "C1", "sanatcilar": ["C"]},
+        {"uri": f"https://open.spotify.com/track/{9:022d}", "ad": "D1", "sanatcilar": ["D"]},
+        {"uri": _u(10), "ad": "E1", "sanatcilar": ["E"]},
+        {"uri": _u(11), "ad": "F1", "sanatcilar": ["F"]},                          # full by then
+    ]
+    assert [s.dene(p) for p in adaylar] == [False] * 6 + [True, False, True, True, True, False]
+    assert s.dolu and [p["uri"] for p in s.secilen] == [_u(6), _u(8), _u(9), _u(10)]
+    assert all(p["tur"] == "taninmis" and not p["kilitli"] for p in s.secilen)
+    assert dict(s.atlanan) == {"tekrar": 2, "kendi": 3, "kisa": 1, "sanatci": 1}
+    assert any("sanatçı başına 2" in n for n in s.notlar())
+
+
+def test_tema_tahmin():
+    assert liste.tema_tahmin([]) is None and set(liste.OTOMATIK) == set(liste.TEMALAR)
+    g = {"tarz": "Sadece Gürültü / Doğa"}
+    assert liste.tema_tahmin([g, g, {"tarz": "Uyku · Ninni"}]) == "gurultu"
+    assert liste.tema_tahmin([{"tarz": "Gece Arpı (Euclid)"}]) == "uyku"
+    assert liste.tema_tahmin([{"tarz": "Akan Piyano (Markov)"}]) == "piyano"
+    assert liste.tema_tahmin([{"tarz": "Uzay / Dron"}]) == "ambient"
+
+
 if __name__ == "__main__":
     for ad, f in sorted(globals().items()):
         if ad.startswith("test_") and callable(f):

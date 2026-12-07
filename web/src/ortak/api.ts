@@ -33,6 +33,13 @@ export interface SpotifyDurum {
 export interface SParca {
   uri: string; ad?: string | null; sanatcilar?: string[] | null; album?: string | null; sure_ms?: number | null;
   gorsel?: string | null; link?: string | null; no?: number; tur?: 'kendi' | 'taninmis'; kilitli?: boolean;
+  kac?: number;                                   // auto fill from a pool: in how many of the pasted playlists
+}
+
+/** a popular playlist found for the auto fill (its tracks are not readable by apps: you copy them in Spotify) */
+export interface PListe {
+  id: string; ad: string | null; sahip: string | null; parca_sayisi: number | null; link: string; gorsel: string | null;
+  takipci: number | null;
 }
 
 export interface Ihlal { kural: 'bas' | 'son' | 'aralik' | 'sanatci' | 'tekrar'; konum: number; mesaj: string }
@@ -40,7 +47,7 @@ export interface Ihlal { kural: 'bas' | 'son' | 'aralik' | 'sanatci' | 'tekrar';
 export interface Istatistik {
   toplam: number; kendi: number; taninmis: number; pay: number; hedef_oran: number | null; sure_dk: number | null;
   istenen_kendi?: number; yerlesen_kendi?: number; sigan_en_cok?: number; tasma?: number; eksik?: number;
-  kullanilmayan_kendi?: number;
+  kullanilmayan_kendi?: number; hedef_taninmis?: number;
 }
 
 export interface Sandvic { sira: SParca[]; istatistik: Istatistik; uyarilar: string[]; ihlaller: Ihlal[]; tohum: number }

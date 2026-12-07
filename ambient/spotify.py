@@ -286,21 +286,114 @@ def parca_ozet(t):
             "link": (t.get("external_urls") or {}).get("spotify")}
 
 
+ARAMA_SAYFA = 10                                                                   # Spotify's search: at most 10 a call
+_parcalar = {}                                                                     # track id -> summary, for the session
+
+
+def _sakla(ozet):
+    if ozet.get("uri"):
+        _parcalar[ozet["uri"].split(":")[-1]] = ozet
+    return ozet
+
+
+def ara_sayfa(sorgu, tur="track", offset=0, limit=ARAMA_SAYFA):
+    """one page of search results, raw (Spotify can put a null among them: left out)"""
+    j = istek("GET", "/search", params={"q": str(sorgu)[:200], "type": tur, "limit": max(1, min(ARAMA_SAYFA, int(limit))),
+                                        "offset": max(0, min(1000, int(offset)))})
+    return [x for x in (j.get(tur + "s") or {}).get("items") or [] if x]
+
+
 def ara(sorgu, limit=10):
     sorgu = str(sorgu or "").strip()
     if not sorgu:
         return []
-    j = istek("GET", "/search", params={"q": sorgu[:200], "type": "track", "limit": max(1, min(10, int(limit)))})
-    return [parca_ozet(t) for t in (j.get("tracks") or {}).get("items") or [] if t]
+    return [_sakla(parca_ozet(t)) for t in ara_sayfa(sorgu, limit=limit)]
 
 
 def coz(link):
-    """a pasted track link / URI -> the track"""
+    """a pasted track link / URI -> the track (looked up once a session)"""
     import liste
     tid = liste.uri_id(link)
     if not tid:
         raise SpotifyHata("Geçerli bir Spotify parça linki değil (open.spotify.com/track/... ya da spotify:track:...)", 400)
-    return parca_ozet(istek("GET", f"/tracks/{tid}"))
+    if tid not in _parcalar:
+        _parcalar[tid] = parca_ozet(istek("GET", f"/tracks/{tid}"))
+    return _parcalar[tid]
+
+
+# ---- auto fill ---------------------------------------------------------------------------------------------------
+def populer_listeler(sorgular, n=12):
+    """playlists for a theme, most followed first: searched, then each one's follower count (Get Playlist still gives
+    the name, owner and followers of a playlist you don't own -- not its tracks; those you copy in the Spotify app).
+    A playlist Spotify will not show (its own editorial ones, for a new app) keeps its place with followers unknown"""
+    out, gorulen = [], set()
+    for q in sorgular:
+        for pl in ara_sayfa(q, tur="playlist"):
+            pid = pl.get("id")
+            if not pid or pid in gorulen:
+                continue
+            gorulen.add(pid)
+            sahip = pl.get("owner") or {}
+            gorsel = sorted(pl.get("images") or [], key=lambda g: g.get("width") or 0)
+            out.append({"id": pid, "ad": pl.get("name"), "sahip": sahip.get("display_name") or sahip.get("id"),
+                        "parca_sayisi": (pl.get("items") or pl.get("tracks") or {}).get("total"),
+                        "link": (pl.get("external_urls") or {}).get("spotify") or f"https://open.spotify.com/playlist/{pid}",
+                        "gorsel": (gorsel[0] if gorsel else {}).get("url"), "takipci": None})
+        if len(out) >= n:
+            break
+    out = out[:n]
+    for o in out:
+        try:
+            o["takipci"] = (istek("GET", f"/playlists/{o['id']}", params={"fields": "followers.total"}).get("followers")
+                            or {}).get("total")
+        except SpotifyHata as e:
+            if e.durum in (401, 429) or isinstance(e, GirisGerekli):
+                raise
+    out.sort(key=lambda o: (o["takipci"] is None, -(o["takipci"] or 0)))
+    return out
+
+
+def otomatik_arama(sorgular, secim, sayfa_sinir=6):
+    """fills `secim` (liste.Secim) from Spotify's search: a page of each of the theme's queries in turn, then the next
+    page of each, until it is full -> the number of calls"""
+    cagri, biten = 0, set()
+    for sayfa in range(sayfa_sinir):
+        for q in sorgular:
+            if secim.dolu:
+                return cagri
+            if q in biten:
+                continue
+            ogeler = ara_sayfa(q, offset=sayfa * ARAMA_SAYFA)
+            cagri += 1
+            if len(ogeler) < ARAMA_SAYFA:
+                biten.add(q)
+            for t in ogeler:
+                secim.dene(_sakla(parca_ozet(t)))
+        if len(biten) == len(sorgular):
+            break
+    return cagri
+
+
+def otomatik_havuz(havuz, secim, bakis_siniri=None):
+    """fills `secim` from a pool, best first (liste.havuz_sirala): each track looked up (its artist and length; once a
+    session) until it is full -> the number of tracks looked at"""
+    sinir = bakis_siniri or max(60, secim.adet * 4)
+    bakilan = 0
+    for h in havuz:
+        if secim.dolu or bakilan >= sinir:
+            break
+        if secim.elenir(h["uri"]):
+            secim.dene({"uri": h["uri"]})                                         # counted as left out
+            continue
+        bakilan += 1
+        try:
+            p = coz(h["uri"])
+        except SpotifyHata as e:
+            if e.durum in (401, 429) or isinstance(e, GirisGerekli):
+                raise
+            continue                                                               # gone from Spotify: skipped
+        secim.dene({**p, "kac": h.get("kac")})
+    return bakilan
 
 
 LIMIT_403 = ("Spotify playlist oluşturmayı reddetti (403). Uygulaman Geliştirme Modu'nda: uygulama sahibinin Premium "

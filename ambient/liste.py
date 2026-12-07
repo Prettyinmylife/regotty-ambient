@@ -16,6 +16,7 @@ in your own account, named for what is in them.
 """
 import base64
 import datetime
+from collections import Counter
 import hashlib
 import io
 import json
@@ -372,9 +373,151 @@ def sandwich(kendi, taninmis, oran=0.12, min_aralik=5, bas_koru=3, son_koru=2, t
         uyarilar.append("Bu oranla hiç kendi parça yerleşmedi: daha çok tanınmış parça ekle ya da oranı artır")
     ist = istatistik(sira, oran)
     ist.update({"istenen_kendi": k_hedef, "yerlesen_kendi": k, "sigan_en_cok": k_sigar, "tasma": tasma, "eksik": eksik,
-                "kullanilmayan_kendi": len(kendi) - k})
+                "kullanilmayan_kendi": len(kendi) - k,
+                "hedef_taninmis": hedef_taninmis(len(kendi), oran, min_aralik, bas_koru, son_koru)})
     return {"sira": sira, "istatistik": ist, "uyarilar": uyarilar,
             "ihlaller": denetle(sira, min_aralik, bas_koru, son_koru), "tohum": tohum}
+
+
+# ---- auto fill: which well-known tracks, and how many ------------------------------------------------------------
+# Spotify's Web API in Development Mode (February 2026) gives no play counts or popularity, and not the tracks of a
+# playlist you don't own (only its name, owner and followers). So "popular" here is what can be seen: Spotify's own
+# search order; and for a pool pasted from popular playlists (copied in the Spotify app), the tracks found in more of
+# those playlists first, then the ones nearer their tops.
+OTOMATIK = {
+    "uyku": {"parca": ['genre:"sleep"', "deep sleep music", "sleep piano", "ambient sleep"],
+             "liste": ["sleep", "deep sleep", "sleep music"]},
+    "odak": {"parca": ["deep focus ambient", "focus music", "study ambient", "concentration music"],
+             "liste": ["deep focus", "focus music", "study music"]},
+    "piyano": {"parca": ["peaceful piano", "calm piano", "sleep piano", "soft piano"],
+               "liste": ["peaceful piano", "calm piano", "piano sleep"]},
+    "yagmur": {"parca": ["rain sounds", "rain sleep", "rain ambient", "thunderstorm sleep"],
+               "liste": ["rain sounds", "rain sleep", "rainy night"]},
+    "gurultu": {"parca": ["white noise", "brown noise", "pink noise", "white noise sleep"],
+                "liste": ["white noise", "brown noise", "white noise sleep"]},
+    "meditasyon": {"parca": ["meditation music", "singing bowls", "meditation ambient", "calm meditation"],
+                   "liste": ["meditation", "meditation music", "calm meditation"]},
+    "ambient": {"parca": ['genre:"ambient"', "ambient", "ambient sleep", "ambient chill"],
+                "liste": ["ambient", "ambient sleep", "ambient chill"]},
+}
+_TARZ_TEMA = (("gürültü", "gurultu"), ("uyku", "uyku"), ("gece arpı", "uyku"), ("piyano", "piyano"),
+              ("meditasyon", "meditasyon"), ("lo-fi", "odak"))
+
+
+def tema_tahmin(kendi):
+    """the theme your own tracks point to (most of them): noise -> gurultu, the sleep styles -> uyku, piano -> piyano,
+    ...; None with no tracks"""
+    say = Counter()
+    for p in kendi or ():
+        t = str(p.get("tarz") or "").casefold()
+        say[next((v for k, v in _TARZ_TEMA if k in t), "ambient")] += 1
+    return say.most_common(1)[0][0] if say else None
+
+
+def hedef_taninmis(kendi_sayisi, oran=0.12, min_aralik=5, bas_koru=3, son_koru=2, bos=30, ust=200):
+    """how many well-known tracks the sandwich wants for `kendi_sayisi` own tracks: as many as the ratio asks for
+    (your tracks are `oran` of the whole), and at least what the rules need (the first / last ones, the gaps); with no
+    own track, `bos`"""
+    k = max(0, int(kendi_sayisi))
+    if k == 0:
+        return bos
+    oran = min(max(float(oran), ORAN_MIN), ORAN_MAX)
+    x = k * (1 - oran) / oran                                                      # k / (F + k) = oran
+    # the whole number next to x whose share is nearest; the sandwich must still ask for all k (ceil(x) always does)
+    adaylar = [f for f in (math.floor(x), math.ceil(x)) if math.floor(oran * f / (1 - oran) + 0.5) >= k]
+    f_oran = min(adaylar, key=lambda f: (abs(k / (f + k) - oran), f))
+    f_kural = max(0, int(bas_koru)) + max(0, int(son_koru)) + (k - 1) * max(1, int(min_aralik))
+    return min(ust, max(f_oran, f_kural))
+
+
+def havuz_sirala(listeler):
+    """a pool pasted from popular playlists -- one list of links per playlist, its top first -> the tracks, the ones
+    in more of the playlists first, then the ones nearer a top: [{"uri", "kac", "sira"}] (sira: the best place, 0 =
+    first). A track twice in one playlist counts once; lines that are not track links are skipped"""
+    puan = {}
+    for liste_ in listeler or ():
+        if isinstance(liste_, str):
+            liste_ = re.split(r"[\s,]+", liste_)
+        gorulen = []
+        for satir in liste_ or ():
+            u = uri_normalize(satir)
+            if u and u not in gorulen:
+                gorulen.append(u)
+        for i, u in enumerate(gorulen):
+            kac, en = puan.get(u, (0, i))
+            puan[u] = (kac + 1, min(en, i))
+    return [{"uri": u, "kac": k, "sira": i} for u, (k, i) in sorted(puan.items(), key=lambda x: (-x[1][0], x[1][1]))]
+
+
+def _ad_anahtari(p):
+    ad = re.sub(r"\s+", " ", str(p.get("ad") or "")).strip().casefold()
+    s = sorted(_sanatcilar(p))
+    return (ad, s[0]) if ad and s else None
+
+
+class Secim:
+    """the auto fill's picks, tried one by one in the order found: none of yours (track or artist), none already on
+    the list, the same recording once (also when it is out on another release: same name and artist), at most
+    `sanatci_sinir` tracks per artist (counting the ones already on the list), none shorter than `min_sure_ms`"""
+
+    def __init__(self, adet, kendi=(), kendi_sanatcilar=(), mevcut=(), sanatci_sinir=2, min_sure_ms=60_000):
+        self.adet = max(0, int(adet))
+        self.sanatci_sinir = max(1, int(sanatci_sinir))
+        self.min_sure_ms = int(min_sure_ms or 0)
+        self.secilen, self.atlanan = [], Counter()
+
+        def urileri(liste_):
+            return {uri_normalize(p.get("uri") if isinstance(p, dict) else p) for p in liste_} - {None}
+        self._kendi_uri = urileri(kendi)
+        self._uri = urileri(mevcut)
+        self._kendi_sanatci = {str(a).strip().casefold() for a in kendi_sanatcilar if str(a).strip()}
+        for p in kendi:
+            if isinstance(p, dict):
+                self._kendi_sanatci |= _sanatcilar(p)
+        self._sayac = Counter(a for p in mevcut if isinstance(p, dict) for a in _sanatcilar(p))
+        self._adlar = {k for k in (_ad_anahtari(p) for p in mevcut if isinstance(p, dict)) if k}
+
+    @property
+    def dolu(self):
+        return len(self.secilen) >= self.adet
+
+    def elenir(self, uri):
+        """known to be out before looking the track up (not a track link, yours, or already on the list)"""
+        u = uri_normalize(uri)
+        return u is None or u in self._uri or u in self._kendi_uri
+
+    def dene(self, p):
+        """one track (a dict with "uri" and, if known, "ad", "sanatcilar", "sure_ms") -> taken or not"""
+        if self.dolu:
+            return False
+        u = uri_normalize(p.get("uri"))
+        neden = None
+        s = _sanatcilar(p)
+        if u in self._kendi_uri or s & self._kendi_sanatci:
+            neden = "kendi"
+        elif u is None or u in self._uri:
+            neden = "tekrar"
+        elif p.get("sure_ms") and p["sure_ms"] < self.min_sure_ms:
+            neden = "kisa"
+        elif _ad_anahtari(p) in self._adlar:
+            neden = "tekrar"
+        elif any(self._sayac[a] >= self.sanatci_sinir for a in s):
+            neden = "sanatci"
+        if neden:
+            self.atlanan[neden] += 1
+            return False
+        self._uri.add(u)
+        if _ad_anahtari(p):
+            self._adlar.add(_ad_anahtari(p))
+        self._sayac.update(s)
+        self.secilen.append({**p, "uri": u, "tur": "taninmis", "kilitli": False})
+        return True
+
+    def notlar(self):
+        """what was left out, in Turkish"""
+        ad = {"tekrar": "zaten listede ya da aynı kayıt", "kendi": "senin parçan / sanatçın",
+              "kisa": "1 dakikadan kısa", "sanatci": f"sanatçı başına {self.sanatci_sinir} sınırı"}
+        return [f"{n} parça atlandı: {ad[k]}" for k, n in self.atlanan.most_common() if n]
 
 
 # ---- an honest name and description ------------------------------------------------------------------------------

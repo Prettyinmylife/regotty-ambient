@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Search, Plus, X, Lock, LockOpen, GripVertical, Shuffle, Copy, Send, Loader2, Link2, ListMusic, Sparkles, ImageIcon,
-  TriangleAlert, ExternalLink, Rocket, Music, Disc3, Check, SlidersHorizontal, ShieldCheck, RefreshCcw,
+  TriangleAlert, ExternalLink, Rocket, Music, Disc3, Check, SlidersHorizontal, ShieldCheck, RefreshCcw, WandSparkles,
+  ListPlus, Users,
 } from 'lucide-react';
 import { useVeri } from '../baglam';
-import type { Ihlal, Istatistik, SParca, Sandvic } from '../ortak/api';
+import type { Ihlal, Istatistik, PListe, SParca, Sandvic } from '../ortak/api';
 import { api, sureYaz, yerel, yerelYaz } from '../ortak/api';
 import { Secici } from '../ortak/Secici';
 import { BosDurum, Kart } from '../ortak/bilesenler';
@@ -14,6 +15,9 @@ import { KURAL_METNI, TEMALAR } from '../ortak/veri';
 // (searched or pasted), with your own released pieces spread through them by the rules (liste.py). The preview is
 // recomputed by the server on every change; drag a track (or Alt+arrows) to place it by hand -- it is then locked and
 // stays put when you reshuffle. Nothing here streams or plays anything on Spotify: it only builds your playlist.
+// Auto fill: Spotify gives apps no play counts and not the tracks of other people's playlists, so it fills either from
+// Spotify's search order for the theme, or from a pool you paste from popular playlists (copied in the Spotify app):
+// tracks in more of the playlists first, then the ones nearer a top. None of yours, at most two per artist.
 
 const URI_RX = [/^spotify:track:([0-9A-Za-z]{22})$/,
   /^(?:https?:\/\/)?open\.spotify\.com\/(?:intl-[a-z]{2}(?:-[a-z]{2})?\/)?(?:embed\/)?track\/([0-9A-Za-z]{22})(?:[/?#].*)?$/i];
@@ -27,13 +31,20 @@ interface Durum {
   taninmis: SParca[]; haric: string[]; oran: number; tohum: number; sira: SParca[] | null; tema: string; ad: string;
   aciklama: string; kapakTohum: number; kapakYazi: boolean; herkeseAcik: boolean;
   kural: { minAralik: number; basKoru: number; sonKoru: number };
+  temaElle: boolean;                              // the theme was picked by hand (else it follows your own tracks)
+  havuz: { ad: string; uris: string[] }[];        // the auto fill's pool: one entry per playlist pasted
+  koru: boolean;                                  // auto fill keeps the tracks already on the list
 }
 const ANAHTAR = 'ambient.studio';
 const yeniTohum = () => Math.floor(Math.random() * 2_000_000_000) + 1;
 const ilkDurum = (): Durum => ({
   taninmis: [], haric: [], oran: 0.12, tohum: yeniTohum(), sira: null, tema: 'uyku', ad: '', aciklama: '',
   kapakTohum: yeniTohum(), kapakYazi: false, herkeseAcik: false, kural: { minAralik: 5, basKoru: 3, sonKoru: 2 },
+  temaElle: false, havuz: [], koru: true,
 });
+const HAVUZ_LISTE = 10, HAVUZ_PARCA = 1000;
+const sayiKisa = new Intl.NumberFormat('tr-TR', { notation: 'compact', maximumFractionDigits: 1 });
+const TEMA_SECENEK = TEMALAR.map((t) => ({ deger: t.k, ad: t.ad }));
 
 function useGecikmeli<T>(deger: T, ms: number) {
   const [v, setV] = useState(deger);
@@ -60,7 +71,12 @@ export function Studio() {
 
   // own tracks: only the ones that are out (state "yayinda" with a Spotify URI)
   useEffect(() => {
-    void api<{ kendi: SParca[] }>('/api/ambient/liste/kendi').then((r) => { if (r.ok) setKendi(r.veri.kendi); });
+    void api<{ kendi: SParca[]; tema: string | null }>('/api/ambient/liste/kendi').then((r) => {
+      if (!r.ok) return;
+      setKendi(r.veri.kendi);
+      const t = r.veri.tema;
+      if (t) setD((x) => (x.temaElle || x.tema === t ? x : { ...x, tema: t }));
+    });
   }, [yayin]);
   const kendiAktif = useMemo(() => kendi.filter((p) => !d.haric.includes(p.uri)), [kendi, d.haric]);
 
@@ -134,6 +150,56 @@ export function Studio() {
     setYapistir('');
     bildir(`${n} parça eklendi${gecersiz ? `, ${gecersiz} satır geçersizdi` : ''}${!spotify?.bagli ? ' (Spotify bağlı değil: adlar ve sanatçılar bilinmiyor, sanatçı kuralı denetlenemez)' : ''}`,
       gecersiz ? 'bilgi' : 'iyi');
+  };
+
+  // ---- auto fill: from Spotify's search, or from a pool pasted from popular playlists ----
+  const hedefSayi = ist?.hedef_taninmis ?? 30;
+  const eksik = Math.max(0, hedefSayi - d.taninmis.length);
+  const adet = d.koru ? eksik : hedefSayi;
+  const [dolduruluyor, setDolduruluyor] = useState<'arama' | 'havuz' | null>(null);
+  const [notlar, setNotlar] = useState<string[]>([]);
+  const [populer, setPopuler] = useState<PListe[] | null>(null);
+  const [listelerYukleniyor, setListelerYukleniyor] = useState(false);
+  const [havuzMetni, setHavuzMetni] = useState('');
+  const [sonAcilan, setSonAcilan] = useState<string | null>(null);
+  const temaSec = (t: string) => { guncelle({ tema: t, temaElle: true }); setPopuler(null); };
+  const havuzOzet = useMemo(() => {
+    const say = new Map<string, number>();
+    d.havuz.forEach((h) => new Set(h.uris).forEach((u) => say.set(u, (say.get(u) ?? 0) + 1)));
+    return { toplam: say.size, coklu: [...say.values()].filter((n) => n > 1).length };
+  }, [d.havuz]);
+
+  const doldur = async (kaynak: 'arama' | 'havuz') => {
+    if (!adet) { bildir('Liste zaten hedefte; daha çok parça için oranı düşür ya da "Eklediklerimi koru"yu kapat', 'bilgi'); return; }
+    if (!d.koru && d.taninmis.length && !window.confirm('Şu anki tanınmış parçalar yenileriyle değiştirilsin mi?')) return;
+    const mevcut = d.koru ? d.taninmis : [];
+    setDolduruluyor(kaynak);
+    const r = await api<{ parcalar: SParca[]; notlar: string[] }>('/api/ambient/liste/otomatik', {
+      kaynak, tema: d.tema, adet, mevcut, listeler: kaynak === 'havuz' ? d.havuz.map((h) => h.uris) : undefined,
+    });
+    setDolduruluyor(null);
+    if (!r.ok) {
+      bildir(r.veri.girisGerekli ? 'Önce Ayarlar\'dan Spotify\'a bağlan' : (r.veri.error ?? 'Doldurulamadı'), 'hata');
+      return;
+    }
+    setNotlar(r.veri.notlar);
+    setD((x) => ({ ...x, taninmis: [...(x.koru ? x.taninmis : []), ...r.veri.parcalar], sira: x.koru ? x.sira : null }));
+    bildir(`${r.veri.parcalar.length} tanınmış parça eklendi`, r.veri.parcalar.length ? 'iyi' : 'bilgi');
+  };
+  const listeleriBul = async () => {
+    setListelerYukleniyor(true);
+    const r = await api<{ listeler: PListe[] }>('/api/ambient/liste/populer', { tema: d.tema });
+    setListelerYukleniyor(false);
+    if (r.ok) setPopuler(r.veri.listeler);
+    else bildir(r.veri.girisGerekli ? 'Önce Ayarlar\'dan Spotify\'a bağlan' : (r.veri.error ?? 'Listeler bulunamadı'), 'hata');
+  };
+  const havuzaEkle = () => {
+    const uris = [...new Set(havuzMetni.split(/[\s,]+/).map(uriNormalize).filter((u): u is string => !!u))].slice(0, HAVUZ_PARCA);
+    if (!uris.length) { bildir('Geçerli Spotify parça linki bulunamadı: listede bir parçaya tıkla, Ctrl+A, Ctrl+C', 'hata'); return; }
+    if (d.havuz.length >= HAVUZ_LISTE) { bildir(`Havuzda en çok ${HAVUZ_LISTE} liste olur`, 'hata'); return; }
+    guncelle({ havuz: [...d.havuz, { ad: sonAcilan ?? `Liste ${d.havuz.length + 1}`, uris }] });
+    setHavuzMetni(''); setSonAcilan(null);
+    bildir(`${uris.length} parça havuza eklendi`, 'iyi');
   };
 
   // ---- the strip: drag and drop, keyboard moves, locks ----
@@ -291,6 +357,111 @@ export function Studio() {
         )}
       </section>
 
+      {/* auto fill */}
+      <Kart baslik="Otomatik doldur" ikon={<WandSparkles size={15} />} id="otomatik" govdeSinif="p-4 md:p-5 flex flex-col gap-4"
+        sag={<span className="text-xs soluk tabular-nums">Hedef <b className="text-[var(--yazi)]">{hedefSayi}</b> tanınmış · {eksik > 0 ? <span className="text-[var(--uyari)]">{eksik} eksik</span> : 'tamam'}</span>}>
+        <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
+          <div className="w-48">
+            <span className="amb-etiket">Tema</span>
+            <Secici etiket="Otomatik doldurma teması" deger={d.tema} onSec={temaSec} secenekler={TEMA_SECENEK} />
+          </div>
+          <label className="flex items-center gap-2 text-xs soluk h-10">
+            <input type="checkbox" checked={d.koru} onChange={(e) => guncelle({ koru: e.target.checked })} className="accent-[var(--vurgu-koyu)] w-4 h-4" />
+            Eklediklerimi koru
+          </label>
+          <p className="text-xs cok-soluk flex-1 min-w-[220px] pb-2.5">
+            {kendiAktif.length
+              ? `%${yuzde} pay ve kurallar için ${kendiAktif.length} kendi parçana ${hedefSayi} tanınmış parça gerekir. Tema ${d.temaElle ? 'senin seçimin' : 'parçalarına göre seçildi'}; ad önerileri de bu temayı kullanır.`
+              : `Yayında parçan yok: ${hedefSayi} parçalık bir taban kurulur, parçaların çıkınca aralarına yerleşir.`}
+            {!adet && ' Liste şu an hedefte; baştan doldurmak için "Eklediklerimi koru"yu kapat.'}
+          </p>
+        </div>
+        <div className="grid md:grid-cols-2 gap-4 items-start">
+          <div className="cam-ic p-4 flex flex-col gap-3">
+            <h3 className="text-sm font-medium flex items-center gap-2"><Search size={14} className="vurgu" aria-hidden /> Spotify aramasından</h3>
+            <p className="text-xs soluk leading-relaxed">
+              Temaya uyan parçaları Spotify aramasının üst sıralarından alır; sanatçı başına en çok 2, senin parçaların hariç.
+              Spotify uygulamalara dinlenme sayısı vermiyor: aramada üstte çıkanlar çoğunlukla tanınmış parçalardır ama hepsi hit olmayabilir, göndermeden önce göz at.
+            </p>
+            <button className="dugme dugme-ana self-start" disabled={!spotify?.bagli || !!dolduruluyor || !adet} onClick={() => void doldur('arama')}>
+              {dolduruluyor === 'arama' ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <WandSparkles size={14} aria-hidden />} Spotify'dan doldur{adet ? ` (${adet})` : ''}
+            </button>
+            {!spotify?.bagli && (
+              <p className="text-[11px] cok-soluk">Önce <button className="vurgu underline underline-offset-2" onClick={() => git('ayarlar')}>Spotify'a bağlan</button>.</p>
+            )}
+          </div>
+          <div className="cam-ic p-4 flex flex-col gap-3">
+            <h3 className="text-sm font-medium flex items-center gap-2"><Users size={14} className="vurgu" aria-hidden /> Popüler listelerden</h3>
+            <p className="text-xs soluk leading-relaxed">
+              Spotify başkalarının listelerindeki parçaları uygulamalara vermiyor. Listeyi sen kopyalarsın, seçimi sistem yapar:
+              birden çok listede geçenler önce, sonra listede üstte olanlar.
+            </p>
+            <button className="dugme self-start" disabled={!spotify?.bagli || listelerYukleniyor} onClick={() => void listeleriBul()}>
+              {listelerYukleniyor ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <Users size={14} aria-hidden />} Popüler listeleri bul
+            </button>
+            {populer && (
+              <div className="cam-ic p-1">
+                <div className="flex items-center justify-between px-2 py-1">
+                  <span className="text-[11px] cok-soluk">{populer.length} liste, en çok takip edilen önce</span>
+                  <button className="dugme dugme-hayalet dugme-kucuk dugme-ikon" aria-label="Listeleri kapat" onClick={() => setPopuler(null)}><X size={12} /></button>
+                </div>
+                <ul className="flex flex-col max-h-60 overflow-y-auto">
+                  {populer.length === 0 && <li className="text-xs soluk px-2 py-3">Liste bulunamadı; başka bir tema dene</li>}
+                  {populer.map((l) => (
+                    <li key={l.id} className="flex items-center gap-2.5 px-2 py-1.5 rounded-lg hover:bg-white/[0.04]">
+                      {l.gorsel ? <img src={l.gorsel} alt="" className="w-9 h-9 rounded-md object-cover shrink-0" loading="lazy" /> : <div className="w-9 h-9 rounded-md bg-white/5 shrink-0" />}
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[13px] truncate">{l.ad ?? 'Adsız liste'}</div>
+                        <div className="text-[11px] cok-soluk truncate">
+                          {l.sahip ?? '?'}{l.parca_sayisi ? ` · ${l.parca_sayisi} parça` : ''} · {l.takipci != null ? `${sayiKisa.format(l.takipci)} takipçi` : 'takipçi bilinmiyor'}
+                        </div>
+                      </div>
+                      <a className="dugme dugme-kucuk shrink-0" href={l.link} target="_blank" rel="noreferrer" onClick={() => setSonAcilan(l.ad)}
+                        aria-label={`${l.ad ?? 'Liste'}: Spotify'da aç`}><ExternalLink size={12} aria-hidden /> Aç</a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <ol className="text-[11px] soluk list-decimal pl-4 flex flex-col gap-0.5">
+              <li>Listeyi Spotify uygulamasında aç (yukarıdan ya da kendin bul)</li>
+              <li>Bir parçaya tıkla, <kbd className="font-mono">Ctrl+A</kbd> ile hepsini seç, <kbd className="font-mono">Ctrl+C</kbd> ile kopyala</li>
+              <li>Aşağıya yapıştır, <b className="font-medium">Havuza ekle</b>; istersen başka listeleri de ekle</li>
+            </ol>
+            <div>
+              <label className="gorunmez" htmlFor="havuz">Popüler listeden kopyalanan parça linkleri</label>
+              <textarea id="havuz" value={havuzMetni} onChange={(e) => setHavuzMetni(e.target.value)} rows={3} className="amb-alan !text-[12px] font-mono"
+                placeholder={sonAcilan ? `${sonAcilan}: parçaları buraya yapıştır` : 'https://open.spotify.com/track/…'} />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button className="dugme dugme-kucuk" disabled={!havuzMetni.trim()} onClick={havuzaEkle}><ListPlus size={12} aria-hidden /> Havuza ekle</button>
+              <button className="dugme dugme-ana dugme-kucuk" disabled={!d.havuz.length || !!dolduruluyor || !adet} onClick={() => void doldur('havuz')}>
+                {dolduruluyor === 'havuz' ? <Loader2 size={12} className="animate-spin" aria-hidden /> : <WandSparkles size={12} aria-hidden />} Havuzdan doldur{adet && d.havuz.length ? ` (${adet})` : ''}
+              </button>
+            </div>
+            {d.havuz.length > 0 && (
+              <div className="flex flex-col gap-1.5">
+                <ul className="flex flex-wrap gap-1.5" aria-label="Havuzdaki listeler">
+                  {d.havuz.map((h, i) => (
+                    <li key={`${i}-${h.ad}`} className="rozet !pr-1 gap-1 max-w-full">
+                      <span className="truncate max-w-[180px]">{h.ad}</span><span className="soluk tabular-nums">{h.uris.length}</span>
+                      <button className="rounded hover:bg-white/10 p-0.5" aria-label={`${h.ad} havuzdan çıkar`}
+                        onClick={() => guncelle({ havuz: d.havuz.filter((_, j) => j !== i) })}><X size={10} aria-hidden /></button>
+                    </li>
+                  ))}
+                </ul>
+                <span className="text-[11px] cok-soluk">Havuzda {havuzOzet.toplam} parça; {havuzOzet.coklu} tanesi birden çok listede</span>
+              </div>
+            )}
+          </div>
+        </div>
+        {notlar.length > 0 && (
+          <ul className="flex flex-col gap-0.5 text-[11px] soluk" aria-label="Son doldurmanın notları" aria-live="polite">
+            {notlar.map((n, i) => <li key={i}>· {n}</li>)}
+          </ul>
+        )}
+      </Kart>
+
       <div className="grid lg:grid-cols-2 xl:grid-cols-[0.85fr_1fr_1.25fr] gap-5 items-start">
         {/* own tracks */}
         <Kart baslik="Kendi parçaların" ikon={<Disc3 size={15} />} id="kendi" govdeSinif="p-2"
@@ -387,6 +558,7 @@ export function Studio() {
                       <div className="text-[13px] truncate">{p.ad ?? p.uri}</div>
                       <div className="text-[11px] cok-soluk truncate">{sanatciYaz(p)}</div>
                     </div>
+                    {p.kac && p.kac > 1 ? <span className="rozet !text-[10px] shrink-0" title="Kaç popüler listede geçiyor">{p.kac} listede</span> : null}
                     <button className="dugme dugme-hayalet dugme-kucuk dugme-ikon" aria-label={`${p.ad ?? p.uri} çıkar`}
                       onClick={() => guncelle({ taninmis: d.taninmis.filter((x) => x.uri !== p.uri) })}><X size={12} /></button>
                   </li>
@@ -394,7 +566,7 @@ export function Studio() {
               </ul>
             </div>
           ) : !sonuclar && (
-            <p className="text-xs cok-soluk">Henüz tanınmış parça yok. Ara ya da link yapıştır; liste kendi parçalarından çok daha uzun olmalı.</p>
+            <p className="text-xs cok-soluk">Henüz tanınmış parça yok. Yukarıdan otomatik doldur, ara ya da link yapıştır; liste kendi parçalarından çok daha uzun olmalı.</p>
           )}
         </Kart>
 
@@ -460,7 +632,7 @@ export function Studio() {
           <div className="flex flex-wrap items-end gap-2">
             <div className="w-48">
               <span className="amb-etiket">Tema</span>
-              <Secici etiket="Tema" deger={d.tema} onSec={(t) => guncelle({ tema: t })} secenekler={TEMALAR.map((t) => ({ deger: t.k, ad: t.ad }))} />
+              <Secici etiket="Tema" deger={d.tema} onSec={temaSec} secenekler={TEMA_SECENEK} />
             </div>
             <button className="dugme" onClick={() => void oner()}><RefreshCcw size={13} aria-hidden /> Öneri</button>
             <button className="dugme dugme-hayalet" onClick={async () => { const r = await oner(); if (r) guncelle({ ad: r.adlar[0], aciklama: r.aciklama }); }}>Ad ve açıklamayı yenile</button>

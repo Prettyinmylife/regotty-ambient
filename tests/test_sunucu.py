@@ -182,6 +182,37 @@ def test_gurultu_sinirlari():
         assert k == 400
 
 
+def test_otomatik_doldur():
+    def u(i):
+        return f"spotify:track:{i:022d}"
+    with sunucu_ac() as (port, _):
+        iste(port, "POST", "/api/ambient/yayin", {"no": 1, "spotify": LINK})        # one of mine is out
+        k, v, _ = iste(port, "GET", "/api/ambient/liste/kendi")
+        assert k == 200 and v["tema"] == "piyano"
+        k, v, _ = iste(port, "POST", "/api/ambient/liste/otomatik", {"kaynak": "arama", "tema": "uyku", "adet": 5})
+        assert k == 401 and v["girisGerekli"]
+        k, v, _ = iste(port, "POST", "/api/ambient/liste/populer", {"tema": "gurultu"})
+        assert k == 401
+        k, v, _ = iste(port, "POST", "/api/ambient/liste/otomatik", {"kaynak": "havuz", "tema": "yok", "adet": 5})
+        assert k == 400
+        k, v, _ = iste(port, "POST", "/api/ambient/liste/otomatik", {"kaynak": "havuz", "tema": "uyku", "adet": 5,
+                                                                     "listeler": [["çöp"]]})
+        assert k == 400
+        govde = {"kaynak": "havuz", "tema": "uyku", "adet": 3, "mevcut": [{"uri": u(4)}],
+                 "listeler": [[u(1), LINK, u(2), u(3)], "\n".join([u(3), u(4)])]}
+        k, v, _ = iste(port, "POST", "/api/ambient/liste/otomatik", govde)       # not signed in: bare links
+        assert k == 200 and [p["uri"] for p in v["parcalar"]] == [u(3), u(1), u(2)]
+        assert v["notlar"][0] == "Havuzda 5 parça; 1 tanesi birden çok listede" and any("bağlı değil" in n for n in v["notlar"])
+
+        def yarim(havuz, secim):                                                   # Spotify's limit hit half way
+            secim.dene({"uri": havuz[0]["uri"], "ad": "X", "sanatcilar": ["S"]})
+            raise spotify.SpotifyHata("Spotify istek sınırı doldu; 30 sn sonra yeniden dene", 429)
+        with mock.patch.object(spotify, "durum", return_value={"bagli": True}), \
+                mock.patch.object(spotify, "otomatik_havuz", side_effect=yarim):
+            k, v, _ = iste(port, "POST", "/api/ambient/liste/otomatik", govde)
+        assert k == 200 and [p["uri"] for p in v["parcalar"]] == [u(3)] and any("bulunanlar eklendi" in n for n in v["notlar"])
+
+
 if __name__ == "__main__":
     for ad, f in sorted(globals().items()):
         if ad.startswith("test_") and callable(f):

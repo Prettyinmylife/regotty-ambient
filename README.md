@@ -165,6 +165,22 @@ listeye yapıştırabilirsin. Bu düğme bağlanmadan da çalışır.
 - Oran, kurallara sığabilecekten fazla kendi parçası isterse ya da yayında yeterli parçan yoksa Studio bunu açıkça yazar.
   Kuralı bozan satırlar şeritte işaretlenir.
 
+### Otomatik doldur
+
+Spotify'ın Şubat 2026 kurallarıyla, geliştirici modundaki uygulamalar dinlenme sayısı ya da popülerlik bilgisi alamıyor ve
+başkasının listesindeki parçaları okuyamıyor (yalnızca listenin adını, sahibini ve takipçi sayısını). Bu yüzden iki yol
+var:
+
+- **Spotify aramasından:** temaya uyan birkaç aramanın üst sıralarından doldurur. Hızlıdır, ama gelenler her zaman hit
+  değildir.
+- **Popüler listelerden:** Studio temaya uyan listeleri takipçi sayısına göre sıralar. Bir listeyi Spotify uygulamasında
+  açıp `Ctrl+A`, `Ctrl+C` ile kopyalar, havuza yapıştırırsın; birden çok liste eklenebilir. Seçimde birden çok listede
+  geçen parçalar önce gelir, sonra listede üstte olanlar.
+
+İki yolda da senin parçaların ve sanatçı adların, zaten eklenmiş parçalar ve aynı kaydın başka sürümleri alınmaz;
+sanatçı başına en çok 2 parça, 1 dakikadan kısa parça yok. Kaç parça gerektiği oran ve kurallardan hesaplanır (ör.
+yayında 4 parça ve %12 için 29 tanınmış parça). Tema, yayındaki parçalarının tarzından seçilir; değiştirilebilir.
+
 ### Ad, açıklama, kapak
 
 - Ad ve açıklama önerileri betimleyicidir (ör. "Slow Night · Slow Strings"). Platform ve marka adları, Spotify'ın kendi
@@ -203,7 +219,7 @@ Ortam değişkenleriyle ya da depo kökünde bir `ayarlar.json` ile değiştiril
 | `ambient/ai_izi.py` | Decoder tarağı testi (Afchar ve ark., "A Fourier Explanation of AI-music Artifacts", ISMIR 2025): z ≥ 1, tepe ≥ 5 dB ve ızgara kapsaması ≥ 0.6 ise şüphe |
 | `ambient/yayin/` | Yayın paketi ve kapak çizimi (dış görsel kullanılmaz) |
 | `ambient/liste.py` | Playlist Studio'nun Spotify'sız kısmı: sandviç sıralama ve denetimi, ad / açıklama denetimi, liste kapağı, yayın durumları |
-| `ambient/spotify.py` | Spotify Web API istemcisi: PKCE girişi, anahtar yenileme, 429'da bekleme, liste kurma, 100'erli parça ekleme, kapak yükleme |
+| `ambient/spotify.py` | Spotify Web API istemcisi: PKCE girişi, anahtar yenileme, 429'da bekleme, liste kurma, 100'erli parça ekleme, kapak yükleme, otomatik doldurma için arama ve popüler listeler |
 | `ambient/sunucu.py` + `web/` | Arayüz: sekmeli React sayfası (`web/dist` derlenmiş hâliyle depoda) ve onu sunan küçük Python sunucusu |
 
 İkinci görüş kontrolleri isteğe bağlıdır ve ağırdır (PyTorch): `pip install -r requirements-kontrol.txt` ile SONICS
@@ -228,14 +244,14 @@ Ortam değişkenleriyle ya da depo kökünde bir `ayarlar.json` ile değiştiril
 python tests/hepsi.py     # bütün testler; pytest, ses kaydı ya da Spotify hesabı gerekmez
 ```
 
-Son çalıştırma: **39 test geçti, 0 kaldı.**
+Son çalıştırma: **47 test geçti, 0 kaldı.**
 
 | Dosya | Test | Neyi doğrular |
 |---|---|---|
 | `tests/test_desenler.py` | 6 | Yeni melodi yazıcıları, notalar düzeyinde: aynı tohum aynı parça, nota aralığı, akor uyumu, sakinlik, çeşitlilik, faz kayması, Euclid deseni |
-| `tests/test_liste.py` | 13 | Sandviç kuralları 400 rastgele durumda (baş / son koruması, en az aralık, aynı sanatçı yok, tekrar yok, oran), kilitler, eşit aralık, aynı tohum aynı sıra, yasak kelimeler, kapak boyutu, yayın durumları |
-| `tests/test_spotify.py` | 14 | `requests` taklit edilir, gerçek Spotify'a gidilmez: PKCE (RFC 7636 örneği), giriş, anahtar yenileme, 401'de bir kez yenileyip yeniden deneme, 429'da `Retry-After` kadar bekleme, 403 mesajı, 100'erli ekleme, kapak yükleme |
-| `tests/test_sunucu.py` | 6 | Arayüz sunucusu geçici klasörlerde, gerçek HTTP ile: uç noktalar, Spotify yönlendirmeleri, liste kurma, yayın durumları |
+| `tests/test_liste.py` | 17 | Sandviç kuralları 400 rastgele durumda (baş / son koruması, en az aralık, aynı sanatçı yok, tekrar yok, oran), kilitler, eşit aralık, aynı tohum aynı sıra, yasak kelimeler, kapak boyutu, yayın durumları; otomatik doldurma: hedef sayı, havuz sıralaması, seçim kuralları, tema tahmini |
+| `tests/test_spotify.py` | 17 | `requests` taklit edilir, gerçek Spotify'a gidilmez: PKCE (RFC 7636 örneği), giriş, anahtar yenileme, 401'de bir kez yenileyip yeniden deneme, 429'da `Retry-After` kadar bekleme, 403 mesajı, 100'erli ekleme, kapak yükleme, popüler liste arama, aramadan ve havuzdan doldurma |
+| `tests/test_sunucu.py` | 7 | Arayüz sunucusu geçici klasörlerde, gerçek HTTP ile: uç noktalar, Spotify yönlendirmeleri, liste kurma, yayın durumları, otomatik doldurma (429'da bulunanlar korunur) |
 
 Testlerin dışında elle ölçülüp doğrulananlar:
 

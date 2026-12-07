@@ -70,6 +70,7 @@ def ortam(token=None, cid=CID):
                 mock.patch.object(spotify.requests, "post", s.post), \
                 mock.patch.object(spotify.requests, "get", lambda *a, **k: (_ for _ in ()).throw(AssertionError("get"))):
             spotify._bekleyen.clear()
+            spotify._parcalar.clear()
             if token:
                 (Path(d) / "spotify.json").write_text(json.dumps(token), encoding="utf-8")
             yield s, Path(d)
@@ -217,7 +218,7 @@ def test_arama():
         s.ekle("GET", "/v1/search", Yanit(200, {"tracks": {"items": [iz, None]}}))
         r = spotify.ara("  quiet piano ", limit=50)
         p = s.cagrilar[-1][2]["params"]
-        assert p == {"q": "quiet piano", "type": "track", "limit": 10}
+        assert p == {"q": "quiet piano", "type": "track", "limit": 10, "offset": 0}
         assert r == [{"uri": iz["uri"], "ad": "Song", "sanatcilar": ["A", "B"], "album": "Al", "sure_ms": 200000,
                       "gorsel": "small", "link": iz["external_urls"]["spotify"]}]
         s.ekle("GET", "/v1/tracks/4uLU6hMCjMI75M1A2tKUQC", Yanit(200, iz))
@@ -292,6 +293,63 @@ def test_client_id_kaydet():
             pass
         spotify.client_id_kaydet("")
         assert spotify.client_id() == ""
+
+
+# ---- auto fill ----------------------------------------------------------------------------------------------------
+def _t(i, sanatci, sure=200_000):
+    return {"uri": f"spotify:track:{i:022d}", "name": f"T{i}", "artists": [{"name": sanatci}], "duration_ms": sure,
+            "album": {"name": "A", "images": []}, "external_urls": {"spotify": f"https://open.spotify.com/track/{i:022d}"}}
+
+
+def test_populer_listeler():
+    def pl(pid):
+        return {"id": pid, "name": f"Sleep {pid}", "owner": {"display_name": "Curator"}, "items": {"total": 120},
+                "external_urls": {"spotify": f"https://open.spotify.com/playlist/{pid}"}, "images": []}
+    with ortam(gecerli_token()) as (s, _):
+        s.ekle("GET", "/search", Yanit(200, {"playlists": {"items": [pl("A"), None, pl("B")]}}))
+        s.ekle("GET", "/search", Yanit(200, {"playlists": {"items": [pl("B"), pl("C")]}}))
+        s.ekle("GET", "/playlists/A", Yanit(200, {"followers": {"total": 500}}))
+        s.ekle("GET", "/playlists/B", Yanit(404, {"error": {"status": 404, "message": "Not found"}}))
+        s.ekle("GET", "/playlists/C", Yanit(200, {"followers": {"total": 90000}}))
+        out = spotify.populer_listeler(["sleep", "deep sleep"])
+        assert [o["id"] for o in out] == ["C", "A", "B"] and out[2]["takipci"] is None and out[0]["parca_sayisi"] == 120
+        ara = [kw["params"] for _, u, kw in s.cagrilar if "/search" in u]
+        assert [p["type"] for p in ara] == ["playlist", "playlist"] and all(p["limit"] <= 10 for p in ara)
+        assert s.yanitlar == []
+
+
+def test_otomatik_arama():
+    import liste
+    with ortam(gecerli_token()) as (s, _):
+        s.ekle("GET", "/search", Yanit(200, {"tracks": {"items": [_t(i, "Ayni") for i in range(10)]}}))
+        s.ekle("GET", "/search", Yanit(200, {"tracks": {"items": [_t(20, "B"), None, _t(21, "C", sure=20_000)]}}))
+        s.ekle("GET", "/search", Yanit(200, {"tracks": {"items": [_t(30 + i, f"D{i}") for i in range(10)]}}))
+        secim = liste.Secim(5, sanatci_sinir=2)
+        assert spotify.otomatik_arama(["q1", "q2"], secim) == 3 and secim.dolu
+        assert [p["uri"] for p in secim.secilen] == [f"spotify:track:{i:022d}" for i in (0, 1, 20, 30, 31)]
+        ara = [kw["params"] for _, u, kw in s.cagrilar if "/search" in u]
+        assert [(p["q"], p["offset"], p["limit"], p["type"]) for p in ara] == [("q1", 0, 10, "track"), ("q2", 0, 10, "track"),
+                                                                               ("q1", 10, 10, "track")]
+        assert secim.atlanan["sanatci"] == 8 and secim.atlanan["kisa"] == 1
+
+
+def test_otomatik_havuz():
+    import liste
+    def u(i):
+        return f"spotify:track:{i:022d}"
+    with ortam(gecerli_token()) as (s, _):
+        havuz = liste.havuz_sirala([[u(1), u(2), u(3), u(4), u(5)], [u(2)]])
+        s.ekle("GET", f"/tracks/{2:022d}", Yanit(200, _t(2, "X")))
+        s.ekle("GET", f"/tracks/{1:022d}", Yanit(200, _t(1, "X")))
+        s.ekle("GET", f"/tracks/{4:022d}", Yanit(404, {"error": {"status": 404, "message": "gone"}}))
+        s.ekle("GET", f"/tracks/{5:022d}", Yanit(200, _t(5, "Y")))
+        secim = liste.Secim(3, kendi=[{"uri": u(3), "sanatcilar": ["Ben"]}], sanatci_sinir=2)
+        assert spotify.otomatik_havuz(havuz, secim) == 4                           # u(3) is mine: never looked up
+        assert [p["uri"] for p in secim.secilen] == [u(2), u(1), u(5)] and secim.secilen[0]["kac"] == 2
+        assert s.yanitlar == [] and secim.atlanan["kendi"] == 1
+        secim2 = liste.Secim(2)
+        spotify.otomatik_havuz(havuz, secim2)                                      # looked up already: no new call
+        assert len(secim2.secilen) == 2 and len(s.cagrilar) == 4
 
 
 if __name__ == "__main__":

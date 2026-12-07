@@ -23,6 +23,8 @@ Playlist Studio (liste.py, spotify.py; sandwich, names and cover work without Sp
   POST /api/ambient/liste/denetle     {sira, ...} -> the rules checked on an order dragged by hand
   POST /api/ambient/liste/isim        {tema, tohum, ...} -> names and a description; {ad, aciklama} -> what is wrong
   POST /api/ambient/liste/olustur     {ad, aciklama, uris, kapak} -> the playlist in your account (403: URI list instead)
+  POST /api/ambient/liste/otomatik    {kaynak: arama|havuz, tema, adet, mevcut, listeler} -> well-known tracks to add
+  POST /api/ambient/liste/populer     {tema} -> popular playlists for the theme, most followed first (to copy from)
   GET  /api/ambient/liste/kapak       ?ad=&tohum=&yazi= -> the cover (640x640 JPEG)
   GET  /api/ambient/yayin             each piece's release state (<output>/_yayin.json) and this week's uploads
   POST /api/ambient/yayin             {no, durum?, spotify?} -> a state set / a Spotify link pasted
@@ -380,6 +382,81 @@ def _denetle(g):
     return 200, {"ihlaller": liste.denetle(sira, **_kurallar(g)), "istatistik": liste.istatistik(sira, oran)}
 
 
+def _kendi_sanatcilar(teslimler):
+    """every artist name you released under (the auto fill never picks them as well-known)"""
+    out = set()
+    for t in liste.yayin_birlestir(teslimler):
+        out.update(a for a in (t.get("sanatcilar") or []) if isinstance(a, str))
+        if isinstance(t.get("sanatci"), str):
+            out.add(t["sanatci"])
+    return out
+
+
+def _otomatik(g):
+    """the auto fill: well-known tracks for the theme -- from Spotify's search, or from a pool pasted from popular
+    playlists (more playlists, then nearer the top, first) -- none of yours, none already on the list"""
+    kaynak = g.get("kaynak", "arama")
+    tema = str(g.get("tema", "uyku"))
+    if tema not in liste.OTOMATIK:
+        return 400, {"error": "Bilinmeyen tema"}
+    if kaynak not in ("arama", "havuz"):
+        return 400, {"error": "Kaynak 'arama' ya da 'havuz' olmalı"}
+    try:
+        adet = min(max(int(g.get("adet") or 0), 1), 200)
+        sinir = min(max(int(g.get("sanatciSinir") or 2), 1), 10)
+    except (TypeError, ValueError):
+        return 400, {"error": "Adet bir sayı olmalı"}
+    teslimler = _teslimler()
+    secim = liste.Secim(adet, kendi=liste.kendi_yayinda(teslimler), kendi_sanatcilar=_kendi_sanatcilar(teslimler),
+                        mevcut=_parcalar(g.get("mevcut")), sanatci_sinir=sinir)
+    notlar = []
+    if kaynak == "havuz":
+        listeler = [x for x in (g.get("listeler") or [])[:50] if isinstance(x, (list, str))]
+        havuz = liste.havuz_sirala(listeler)
+        if not havuz:
+            return 400, {"error": "Havuzda geçerli parça linki yok: popüler bir listeyi Spotify'da açıp parçalarını yapıştır"}
+        notlar.append(f"Havuzda {len(havuz)} parça; {sum(h['kac'] > 1 for h in havuz)} tanesi birden çok listede")
+        if spotify.durum()["bagli"]:
+            kod, v = _spotify(spotify.otomatik_havuz, havuz, secim)
+            if kod != 200 and not (kod == 429 and secim.secilen):
+                return kod, v
+            if kod == 429:
+                notlar.append(v["error"] + "; bulunanlar eklendi")
+        else:
+            for h in havuz:
+                if secim.dolu:
+                    break
+                secim.dene({"uri": h["uri"], "kac": h["kac"]})
+            notlar.append("Spotify bağlı değil: adlar ve sanatçılar bilinmiyor, sanatçı sınırı uygulanamadı")
+    else:
+        kod, v = _spotify(spotify.otomatik_arama, liste.OTOMATIK[tema]["parca"], secim)
+        if kod != 200 and not (kod == 429 and secim.secilen):
+            return kod, v
+        if kod == 429:
+            notlar.append(v["error"] + "; bulunanlar eklendi")
+    if not secim.dolu:
+        notlar.append(f"{adet} parça istendi, {len(secim.secilen)} uygun parça bulundu"
+                      + ("; havuza başka bir liste ekle" if kaynak == "havuz" else "; başka bir tema dene ya da havuzdan doldur"))
+    return 200, {"parcalar": secim.secilen, "notlar": notlar + secim.notlar(), "kaynak": kaynak}
+
+
+_POPULER = {}                                                                      # theme -> (time, playlists)
+
+
+def _populer(g):
+    tema = str(g.get("tema", "uyku"))
+    if tema not in liste.OTOMATIK:
+        return 400, {"error": "Bilinmeyen tema"}
+    onceki = _POPULER.get(tema)
+    if onceki and time.time() - onceki[0] < 600:
+        return 200, {"listeler": onceki[1]}
+    kod, v = _spotify(spotify.populer_listeler, liste.OTOMATIK[tema]["liste"])
+    if kod != 200:
+        return kod, v
+    _POPULER[tema] = (time.time(), v)
+    return 200, {"listeler": v}
+
+
 def _sanatci_adlari(g):
     return [str(a) for a in (g.get("sanatcilar") or []) if isinstance(a, str)][:2000]
 
@@ -591,7 +668,8 @@ class Isleyici(BaseHTTPRequestHandler):
                 return self._yonlendir("/#/ayarlar?spotify=hata&mesaj=" + quote(e.mesaj))
             return self._yonlendir("/#/ayarlar?spotify=bagli")
         if yol == "/api/ambient/liste/kendi":
-            return self._json(200, {"kendi": liste.kendi_yayinda(_teslimler())})
+            kendi = liste.kendi_yayinda(_teslimler())
+            return self._json(200, {"kendi": kendi, "tema": liste.tema_tahmin(kendi)})
         if yol == "/api/ambient/liste/kapak":
             try:
                 veri = _kapak((q.get("ad") or [""])[0], (q.get("tohum") or [None])[0], (q.get("yazi") or ["0"])[0] == "1")
@@ -641,6 +719,10 @@ class Isleyici(BaseHTTPRequestHandler):
             return self._json(*_isim(self._govde()))
         if yol == "/api/ambient/liste/olustur":
             return self._json(*_olustur(self._govde()))
+        if yol == "/api/ambient/liste/otomatik":
+            return self._json(*_otomatik(self._govde()))
+        if yol == "/api/ambient/liste/populer":
+            return self._json(*_populer(self._govde()))
         if yol == "/api/ambient/yayin":
             return self._json(*_yayin_yaz(self._govde()))
         return self._json(404, {"error": "Yok"})
