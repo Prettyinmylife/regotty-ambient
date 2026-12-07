@@ -8,6 +8,24 @@ The page calls:
   DELETE /api/ambient/teslim/<no>    a piece's wav, mp3 and recipe deleted
   POST /api/ambient/paket            {no, sanatciAdi} -> a release package (prepared, never sent)
   GET  /ambient-teslim/<file>        the pieces themselves (with byte ranges, so the player can seek)
+  GET  /api/ambient/dalga/<file>      a piece's waveform (peaks, for the player's preview; cached in .gecici/dalga)
+  GET  /api/ambient/durum             the machine: library, output folder, plugins, Vital, FL drums, ffmpeg
+Playlist Studio (liste.py, spotify.py; sandwich, names and cover work without Spotify):
+  GET  /api/ambient/spotify/durum     connected? which account, the Client ID, the redirect URI to register
+  POST /api/ambient/spotify/clientid  {clientId} -> ayarlar.json (not a secret: PKCE has none)
+  GET  /api/ambient/spotify/giris     -> Spotify's sign-in page (PKCE; ?json=1 -> {url})
+  GET  /spotify/callback              Spotify sends the browser back here (the redirect URI)
+  POST /api/ambient/spotify/cikis     the stored token deleted
+  POST /api/ambient/spotify/ara       {q} -> tracks (at most 10)
+  POST /api/ambient/spotify/coz       {link} -> the track a pasted link / URI points to
+  GET  /api/ambient/liste/kendi       your own tracks that are out on Spotify (state "yayinda" with a URI)
+  POST /api/ambient/liste/sandwich    {kendi, taninmis, oran, minAralik, basKoru, sonKoru, tohum, kilitli} -> the order
+  POST /api/ambient/liste/denetle     {sira, ...} -> the rules checked on an order dragged by hand
+  POST /api/ambient/liste/isim        {tema, tohum, ...} -> names and a description; {ad, aciklama} -> what is wrong
+  POST /api/ambient/liste/olustur     {ad, aciklama, uris, kapak} -> the playlist in your account (403: URI list instead)
+  GET  /api/ambient/liste/kapak       ?ad=&tohum=&yazi= -> the cover (640x640 JPEG)
+  GET  /api/ambient/yayin             each piece's release state (<output>/_yayin.json) and this week's uploads
+  POST /api/ambient/yayin             {no, durum?, spotify?} -> a state set / a Spotify link pasted
 Jobs are kept in .gecici/isler/isler.json; a job's stage is the last line of its log.
 """
 import json
@@ -22,9 +40,11 @@ import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 import ayarlar
+import liste
+import spotify
 
 WEB = ayarlar.KOK / "web" / "dist"
 ISLER_DIR = ayarlar.GECICI / "isler"
@@ -243,7 +263,216 @@ def _paket(g):
                        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300,
                        env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
     mesaj = "\n".join(f"{p.stdout}{p.stderr}".strip().split("\n")[-4:])
-    return (200, {"mesaj": mesaj}) if p.returncode == 0 else (422, {"error": mesaj or "Paket hazırlanamadı"})
+    if p.returncode != 0:
+        return 422, {"error": mesaj or "Paket hazırlanamadı"}
+    r = liste.yayin_oku()["parcalar"].get(str(no), {})
+    liste.yayin_guncelle(no, durum=None if r.get("durum") in liste.DURUMLAR[1:] else "paketlendi", sanatci=ad)
+    return 200, {"mesaj": mesaj}
+
+
+# ---- the machine, the waveforms -------------------------------------------------------------------------------------
+def _sistem():
+    import shutil
+    import eklenti
+    import sentez
+    kut = ayarlar.KUTUPHANE
+    setler = sorted(p.name for p in kut.iterdir() if p.is_dir() and not p.name.startswith("_")) if kut.exists() else []
+    try:
+        vital = any(sentez.vital_preset(k) for k in sentez.PADLER)
+    except Exception:                                                           # noqa: BLE001
+        vital = False
+    fl = ayarlar.fl_davul()
+    return 200, {"kutuphane": {"yol": str(kut), "hazir": (kut / "indeks.json").exists() and "salamander" in setler,
+                               "setler": setler},
+                 "cikti": str(ayarlar.CIKTI), "paket": str(ayarlar.PAKET),
+                 "eklentiler": [{"ad": a, "yol": y} for a, y in eklenti.durum().items()],
+                 "vital": {"yol": str(ayarlar.VITAL_PRESET), "var": vital},
+                 "flDavul": str(fl) if fl else None, "ffmpeg": shutil.which("ffmpeg"), "eklentisiz": ayarlar.EKLENTISIZ}
+
+
+DALGA_DIR = ayarlar.GECICI / "dalga"
+
+
+def _dalga(ad, n=240):
+    """a piece's waveform: the peak of each of n slices (0..1, the loudest slice = 1), from the wav (or the mp3)"""
+    if "/" in ad or "\\" in ad or ad.startswith(".") or not DOSYA.match(ad):
+        return 404, {"error": "Yok"}
+    f = ayarlar.CIKTI / ad
+    wav = f.with_suffix(".wav")
+    kaynak = wav if wav.exists() else f
+    if not kaynak.exists():
+        return 404, {"error": "Yok"}
+    onbellek = DALGA_DIR / f"{kaynak.stem}.{int(kaynak.stat().st_mtime)}.json"
+    if onbellek.exists():
+        try:
+            return 200, json.loads(onbellek.read_text(encoding="utf-8"))
+        except ValueError:
+            pass
+    import numpy as np
+    import soundfile as sf
+    try:
+        bilgi = sf.info(str(kaynak))
+    except RuntimeError:
+        return 422, {"error": "Okunamadı"}
+    toplam = bilgi.frames
+    adim = max(1, toplam // n)
+    tepe = np.zeros(n, np.float32)
+    with sf.SoundFile(str(kaynak)) as d:
+        for i in range(n):
+            blok = d.read(min(adim, max(0, toplam - i * adim)), dtype="float32", always_2d=True)
+            if blok.size:
+                tepe[i] = float(np.abs(blok).max())
+    tepe = tepe / (tepe.max() + 1e-9)
+    v = {"tepeler": [round(float(x), 3) for x in tepe], "sure": round(toplam / bilgi.samplerate, 1)}
+    DALGA_DIR.mkdir(parents=True, exist_ok=True)
+    for eski in DALGA_DIR.glob(f"{kaynak.stem}.*.json"):
+        eski.unlink(missing_ok=True)
+    onbellek.write_text(json.dumps(v), encoding="utf-8")
+    return 200, v
+
+
+# ---- Playlist Studio ----------------------------------------------------------------------------------------------
+def _spotify(fn, *a, **kw):
+    """a Spotify call -> (status, body): its errors as Turkish messages, a sign-in needed as 401"""
+    try:
+        return 200, fn(*a, **kw)
+    except spotify.GirisGerekli as e:
+        return 401, {"error": e.mesaj, "girisGerekli": True}
+    except spotify.SpotifyHata as e:
+        kod = e.durum if e.durum in (400, 403, 404, 429) else 502
+        return kod, {"error": e.mesaj, **({"limit": True} if e.durum == 403 else {})}
+
+
+def _kurallar(g):
+    def sayi(ad, varsayilan, lo, hi):
+        try:
+            return min(max(int(g.get(ad, varsayilan)), lo), hi)
+        except (TypeError, ValueError):
+            return varsayilan
+    return {"min_aralik": sayi("minAralik", 5, 1, 50), "bas_koru": sayi("basKoru", 3, 0, 50),
+            "son_koru": sayi("sonKoru", 2, 0, 50)}
+
+
+def _parcalar(v, sinir=5000):
+    return [p for p in (v if isinstance(v, list) else [])[:sinir] if isinstance(p, dict)]
+
+
+def _sandwich(g):
+    try:
+        oran = float(g.get("oran", 0.12))
+    except (TypeError, ValueError):
+        return 400, {"error": "Oran bir sayı olmalı"}
+    tohum = g.get("tohum")
+    try:
+        tohum = None if tohum in (None, "") else int(tohum)
+    except (TypeError, ValueError):
+        return 400, {"error": "Tohum bir tam sayı olmalı"}
+    return 200, liste.sandwich(_parcalar(g.get("kendi")), _parcalar(g.get("taninmis")), oran=oran, tohum=tohum,
+                               kilitli=g.get("kilitli") or (), **_kurallar(g))
+
+
+def _denetle(g):
+    sira = _parcalar(g.get("sira"))
+    try:
+        oran = float(g.get("oran")) if g.get("oran") is not None else None
+    except (TypeError, ValueError):
+        oran = None
+    return 200, {"ihlaller": liste.denetle(sira, **_kurallar(g)), "istatistik": liste.istatistik(sira, oran)}
+
+
+def _sanatci_adlari(g):
+    return [str(a) for a in (g.get("sanatcilar") or []) if isinstance(a, str)][:2000]
+
+
+def _isim(g):
+    sanatcilar = _sanatci_adlari(g)
+    if "ad" in g or "aciklama" in g:                                            # a name typed by hand: checked
+        return 200, {"ad": liste.ad_denetle(g.get("ad", ""), sanatcilar),
+                     "aciklama": liste.ad_denetle(g.get("aciklama", ""), sanatcilar, liste.ACIKLAMA_SINIR)
+                     if str(g.get("aciklama", "")).strip() else []}
+    tema = str(g.get("tema", "uyku"))
+    if tema not in liste.TEMALAR:
+        return 400, {"error": "Bilinmeyen tema"}
+    tohum = g.get("tohum")
+    try:
+        parca = int(g.get("parcaSayisi") or 0) or None
+        sure = float(g.get("sureDk") or 0) or None
+    except (TypeError, ValueError):
+        parca, sure = None, None
+    return 200, {"adlar": liste.isim_onerileri(tema, tohum, 5, sanatcilar),
+                 "aciklama": liste.aciklama_uret(tema, tohum, parca, sure, sanatcilar),
+                 "temalar": {k: v["ad"] for k, v in liste.TEMALAR.items()}}
+
+
+_kapaklar = {}
+
+
+def _kapak(ad, tohum, yazi):
+    try:
+        tohum = int(tohum) if tohum not in (None, "") else None
+    except (TypeError, ValueError):
+        tohum = None
+    anahtar = (str(ad)[:liste.AD_SINIR], tohum, bool(yazi))
+    with _kilit:
+        if anahtar in _kapaklar:
+            return _kapaklar[anahtar]
+    veri, _ = liste.kapak_jpeg(anahtar[0], tohum, anahtar[2])
+    with _kilit:
+        if len(_kapaklar) > 16:
+            _kapaklar.pop(next(iter(_kapaklar)))
+        _kapaklar[anahtar] = veri
+    return veri
+
+
+def _olustur(g):
+    ad, aciklama = str(g.get("ad", "")).strip(), str(g.get("aciklama", "")).strip()
+    uris = [str(u) for u in (g.get("uris") or []) if isinstance(u, str)]
+    sanatcilar = _sanatci_adlari(g)
+    sorun = liste.ad_denetle(ad, sanatcilar) + (liste.ad_denetle(aciklama, sanatcilar, liste.ACIKLAMA_SINIR)
+                                                 if aciklama else [])
+    if sorun:
+        return 400, {"error": "Ad / açıklama: " + "; ".join(sorun)}
+    if not uris or len(uris) > 10000:
+        return 400, {"error": "Listede parça yok"}
+    if any(liste.uri_normalize(u) is None for u in uris):
+        return 400, {"error": "Listede geçersiz parça var"}
+    if len(set(uris)) != len(uris):
+        return 400, {"error": "Aynı parça listede iki kez var"}
+    kapak = g.get("kapak")
+    jpeg = None
+    if isinstance(kapak, dict):
+        jpeg = _kapak(ad, kapak.get("tohum"), kapak.get("yazi"))
+    kod, v = _spotify(spotify.liste_olustur, ad, aciklama, uris, bool(g.get("herkeseAcik")), jpeg)
+    if kod == 403:
+        v["uriListesi"] = "\n".join(liste.uri_normalize(u) for u in uris)
+    return kod, v
+
+
+def _yayin_al():
+    t = _teslimler()
+    return 200, {"parcalar": liste.yayin_birlestir(t), "haftalik": liste.haftalik_yukleme(t),
+                 "durumlar": [{"k": k, "ad": liste.DURUM_AD[k]} for k in liste.DURUMLAR]}
+
+
+def _yayin_yaz(g):
+    try:
+        no = int(g.get("no"))
+    except (TypeError, ValueError):
+        return 400, {"error": "Parça numarası gerekli"}
+    if not any(t["no"] == no for t in _teslimler()):
+        return 404, {"error": f"{no} numaralı parça yok"}
+    spot = g.get("spotify")
+    ek = {}
+    if spot not in (None, "") and liste.uri_normalize(spot) and spotify.durum()["bagli"]:
+        try:                                                                    # what Spotify calls it, when we can ask
+            p = spotify.coz(spot)
+            ek = {"ad": p.get("ad"), "sanatcilar": p.get("sanatcilar")}
+        except spotify.SpotifyHata:
+            pass
+    r, hata = liste.yayin_guncelle(no, durum=g.get("durum"), spotify=spot, **ek)
+    if hata:
+        return 400, {"error": hata}
+    return _yayin_al()
 
 
 class Isleyici(BaseHTTPRequestHandler):
@@ -260,6 +489,21 @@ class Isleyici(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(b)
+
+    def _bayt(self, veri, tur):
+        self.send_response(200)
+        self.send_header("Content-Type", tur)
+        self.send_header("Content-Length", str(len(veri)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(veri)
+
+    def _yonlendir(self, url):
+        self.send_response(302)
+        self.send_header("Location", url)
+        self.send_header("Content-Length", "0")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
 
     def _govde(self):
         n = int(self.headers.get("Content-Length") or 0)
@@ -324,6 +568,38 @@ class Isleyici(BaseHTTPRequestHandler):
             if "/" in ad or "\\" in ad or ad.startswith(".") or not DOSYA.match(ad):
                 return self.send_error(404)
             return self._dosya(ayarlar.CIKTI / ad)
+        q = parse_qs(urlparse(self.path).query)
+        port = self.server.server_address[1]
+        if yol.startswith("/api/ambient/dalga/"):
+            return self._json(*_dalga(yol[len("/api/ambient/dalga/"):]))
+        if yol == "/api/ambient/durum":
+            return self._json(*_sistem())
+        if yol == "/api/ambient/spotify/durum":
+            return self._json(200, spotify.durum(port))
+        if yol == "/api/ambient/spotify/giris":
+            try:
+                url = spotify.giris_adresi(port)
+            except spotify.SpotifyHata as e:
+                if q.get("json"):
+                    return self._json(400, {"error": e.mesaj})
+                return self._yonlendir("/#/ayarlar?spotify=hata&mesaj=" + quote(e.mesaj))
+            return self._json(200, {"url": url}) if q.get("json") else self._yonlendir(url)
+        if yol == spotify.REDIRECT_YOL:
+            try:
+                spotify.geri_donus((q.get("code") or [""])[0], (q.get("state") or [""])[0], (q.get("error") or [None])[0])
+            except spotify.SpotifyHata as e:
+                return self._yonlendir("/#/ayarlar?spotify=hata&mesaj=" + quote(e.mesaj))
+            return self._yonlendir("/#/ayarlar?spotify=bagli")
+        if yol == "/api/ambient/liste/kendi":
+            return self._json(200, {"kendi": liste.kendi_yayinda(_teslimler())})
+        if yol == "/api/ambient/liste/kapak":
+            try:
+                veri = _kapak((q.get("ad") or [""])[0], (q.get("tohum") or [None])[0], (q.get("yazi") or ["0"])[0] == "1")
+            except Exception as e:                                              # noqa: BLE001
+                return self._json(500, {"error": f"Kapak çizilemedi: {e}"})
+            return self._bayt(veri, "image/jpeg")
+        if yol == "/api/ambient/yayin":
+            return self._json(*_yayin_al())
         if yol.startswith("/api/"):
             return self._json(404, {"error": "Yok"})
         hedef = (WEB / yol.lstrip("/")).resolve()
@@ -342,6 +618,31 @@ class Isleyici(BaseHTTPRequestHandler):
             return self._json(*_durdur(m.group(1)))
         if yol == "/api/ambient/paket":
             return self._json(*_paket(self._govde()))
+        if yol == "/api/ambient/spotify/cikis":
+            spotify.cikis()
+            return self._json(200, spotify.durum(self.server.server_address[1]))
+        if yol == "/api/ambient/spotify/clientid":
+            kod, v = _spotify(spotify.client_id_kaydet, self._govde().get("clientId", ""))
+            if kod == 200:
+                spotify.cikis()                                                 # a new app: sign in again
+                v = spotify.durum(self.server.server_address[1])
+            return self._json(kod, v)
+        if yol == "/api/ambient/spotify/ara":
+            kod, v = _spotify(spotify.ara, self._govde().get("q", ""))
+            return self._json(kod, {"parcalar": v} if kod == 200 else v)
+        if yol == "/api/ambient/spotify/coz":
+            kod, v = _spotify(spotify.coz, self._govde().get("link", ""))
+            return self._json(kod, {"parca": v} if kod == 200 else v)
+        if yol == "/api/ambient/liste/sandwich":
+            return self._json(*_sandwich(self._govde()))
+        if yol == "/api/ambient/liste/denetle":
+            return self._json(*_denetle(self._govde()))
+        if yol == "/api/ambient/liste/isim":
+            return self._json(*_isim(self._govde()))
+        if yol == "/api/ambient/liste/olustur":
+            return self._json(*_olustur(self._govde()))
+        if yol == "/api/ambient/yayin":
+            return self._json(*_yayin_yaz(self._govde()))
         return self._json(404, {"error": "Yok"})
 
     def do_DELETE(self):
@@ -360,7 +661,8 @@ def main(argv=None):
     a = ap.parse_args(argv)
     ayarlar.CIKTI.mkdir(parents=True, exist_ok=True)
     srv = ThreadingHTTPServer((a.adres, a.port), Isleyici)
-    url = f"http://{'localhost' if a.adres in ('127.0.0.1', '0.0.0.0') else a.adres}:{a.port}"
+    # 127.0.0.1, not localhost: Spotify sends the sign-in back to the IP, and the page's own settings live per address
+    url = f"http://{'127.0.0.1' if a.adres in ('127.0.0.1', '0.0.0.0') else a.adres}:{a.port}"
     print(f"Ambient Atölye: {url}  (durdurmak için Ctrl+C)\nParçalar: {ayarlar.CIKTI}", flush=True)
     if not a.tarayici_acma:
         threading.Timer(1.0, lambda: webbrowser.open(url)).start()

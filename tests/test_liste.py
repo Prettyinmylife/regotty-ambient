@@ -1,0 +1,252 @@
+"""Playlist Studio, without Spotify (liste.py): the sandwich rules on random lists, the same seed -> the same order,
+locks, honest names, the cover, the release states.
+    python tests/test_liste.py        (or: python tests/hepsi.py)"""
+import base64
+import datetime
+import random
+import sys
+import tempfile
+from pathlib import Path
+from unittest import mock
+
+KOK = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(KOK / "ambient"))
+
+import liste  # noqa: E402
+
+ID = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+
+
+def uri(r):
+    return "spotify:track:" + "".join(r.choice(ID) for _ in range(22))
+
+
+def rastgele_girdi(r):
+    """well-known tracks from 6-30 artists (none on more than a quarter of them: the artist rule can always be kept),
+    your tracks by your own name"""
+    sanatcilar = [f"Artist {i}" for i in range(r.randint(6, 30))]
+    F = r.choice([0, 1, 3, 5, 8, 12, 20, 35, 50, 80, 120, 200])
+    tan = []
+    sayac = {}
+    for i in range(F):
+        while True:
+            a = r.choice(sanatcilar)
+            if sayac.get(a, 0) < max(1, F // 4):
+                break
+        sayac[a] = sayac.get(a, 0) + 1
+        s = [a] + ([r.choice(sanatcilar)] if r.random() < 0.15 else [])
+        tan.append({"uri": uri(r), "ad": f"Track {i}", "sanatcilar": list(dict.fromkeys(s)), "sure_ms": r.randint(90, 400) * 1000})
+    kendi = [{"uri": uri(r), "ad": f"Own {i}", "sanatcilar": ["My Name"], "sure_ms": 180000} for i in range(r.randint(0, 30))]
+    kural = {"oran": r.uniform(0.05, 0.25), "min_aralik": r.randint(1, 8), "bas_koru": r.randint(0, 4),
+             "son_koru": r.randint(0, 4)}
+    return kendi, tan, kural
+
+
+def bagimsiz_denetim(sonuc, kendi, tan, kural, kilit=None):
+    """the rules checked here again, not with liste.denetle"""
+    sira = sonuc["sira"]
+    N = len(sira)
+    k_konum = [i for i, p in enumerate(sira) if p["tur"] == "kendi"]
+    # every well-known track once, each of yours at most once, nothing else
+    assert sorted(p["uri"] for p in sira if p["tur"] == "taninmis") == sorted(p["uri"] for p in tan)
+    ku = [p["uri"] for p in sira if p["tur"] == "kendi"]
+    assert len(ku) == len(set(ku)) and set(ku) <= {p["uri"] for p in kendi}
+    if not kilit:
+        for i in k_konum:
+            assert i >= kural["bas_koru"] and i <= N - 1 - kural["son_koru"], (i, N, kural)
+        for a, b in zip(k_konum, k_konum[1:]):
+            assert b - a - 1 >= kural["min_aralik"], (a, b, kural)
+    for i in range(1, N):
+        assert not ({x.casefold() for x in sira[i - 1]["sanatcilar"]} & {x.casefold() for x in sira[i]["sanatcilar"]}), i
+    if kilit:
+        for c, u in kilit.items():
+            assert sira[c]["uri"] == u, (c, u)
+
+
+def test_ozellikler():
+    """random lists: the rules always hold, the count of yours is what the ratio, the list and the spacing allow"""
+    r = random.Random(20261207)
+    for deneme in range(400):
+        kendi, tan, kural = rastgele_girdi(r)
+        tohum = r.randint(1, 10 ** 6)
+        s = liste.sandwich(kendi, tan, tohum=tohum, **kural)
+        assert s["ihlaller"] == [], (deneme, s["ihlaller"])
+        bagimsiz_denetim(s, kendi, tan, kural)
+        F = len(tan)
+        hedef = int(kural["oran"] * F / (1 - kural["oran"]) + 0.5)
+        sigar = liste.kendi_sigar(F, kural["min_aralik"], kural["bas_koru"], kural["son_koru"])
+        assert s["istatistik"]["kendi"] == min(hedef, len(kendi), sigar), (deneme, s["istatistik"])
+        assert s["istatistik"]["toplam"] == F + s["istatistik"]["kendi"]
+        if s["istatistik"]["tasma"]:                                               # always said why
+            assert any("sığmadı" in u or "gerekli" in u for u in s["uyarilar"]), s["uyarilar"]
+
+
+def test_ayni_tohum_ayni_sira():
+    r = random.Random(7)
+    for _ in range(60):
+        kendi, tan, kural = rastgele_girdi(r)
+        a = liste.sandwich(kendi, tan, tohum=42, **kural)
+        b = liste.sandwich(kendi, tan, tohum=42, **kural)
+        assert [p["uri"] for p in a["sira"]] == [p["uri"] for p in b["sira"]]
+        c = liste.sandwich(kendi, tan, **kural)                                    # no seed: one from the tracks
+        d = liste.sandwich(kendi, tan, **kural)
+        assert [p["uri"] for p in c["sira"]] == [p["uri"] for p in d["sira"]] and c["tohum"] == d["tohum"]
+
+
+def test_tohum_degisince_degisir():
+    r = random.Random(3)
+    kendi = [{"uri": uri(r), "ad": f"Own {i}", "sanatcilar": ["Me"]} for i in range(12)]
+    tan = [{"uri": uri(r), "ad": f"T{i}", "sanatcilar": [f"A{i % 9}"]} for i in range(90)]
+    siralar = {tuple(p["uri"] for p in liste.sandwich(kendi, tan, tohum=t)["sira"]) for t in range(1, 21)}
+    assert len(siralar) >= 15
+
+
+def test_esit_aralik():
+    """no locks and room to spare: each of your tracks sits within +-1 (and the rounding) of the even grid -- the
+    well-known tracks shared out equally over the k + 1 gaps"""
+    r = random.Random(11)
+    sinandi = 0
+    for _ in range(300):
+        kendi, tan, kural = rastgele_girdi(r)
+        s = liste.sandwich(kendi, tan, tohum=r.randint(1, 999), **kural)
+        k_konum = [i for i, p in enumerate(s["sira"]) if p["tur"] == "kendi"]
+        k, F = len(k_konum), len(tan)
+        if k < 2:
+            continue
+        g = F / (k + 1)
+        if g < kural["min_aralik"] + 3 or g < kural["bas_koru"] + 2 or g < kural["son_koru"] + 2:
+            continue                                                               # the rules bend the grid there
+        for i, c in enumerate(k_konum):
+            assert abs(c - ((i + 1) * g + i)) <= 1.5, (i, c, (i + 1) * g + i, kural)
+        araliklar = [b - a - 1 for a, b in zip(k_konum, k_konum[1:])]
+        assert max(araliklar) - min(araliklar) <= 5, araliklar
+        sinandi += 1
+    assert sinandi >= 30, sinandi
+
+
+def test_kilitler():
+    """tracks locked where an earlier order put them stay there through a reshuffle; the rules still hold"""
+    r = random.Random(5)
+    for _ in range(150):
+        kendi, tan, kural = rastgele_girdi(r)
+        s = liste.sandwich(kendi, tan, tohum=1, **kural)
+        if len(s["sira"]) < 2:
+            continue
+        konumlar = r.sample(range(len(s["sira"])), r.randint(1, min(6, len(s["sira"]))))
+        kilit = {c: s["sira"][c]["uri"] for c in konumlar}
+        t = liste.sandwich(kendi, tan, tohum=2, kilitli=[{"konum": c, "uri": u} for c, u in kilit.items()], **kural)
+        bagimsiz_denetim(t, kendi, tan, kural, kilit)
+        assert t["ihlaller"] == [], t["ihlaller"]
+        assert all(t["sira"][c]["kilitli"] for c in kilit)
+
+
+def test_kilit_kural_disi():
+    """a lock that breaks a rule wins, and the check says so"""
+    r = random.Random(9)
+    kendi = [{"uri": uri(r), "ad": "Own", "sanatcilar": ["Me"]}]
+    tan = [{"uri": uri(r), "ad": f"T{i}", "sanatcilar": [f"A{i}"]} for i in range(20)]
+    s = liste.sandwich(kendi, tan, kilitli={0: kendi[0]["uri"]})
+    assert s["sira"][0]["uri"] == kendi[0]["uri"]
+    assert any(i["kural"] == "bas" for i in s["ihlaller"])
+
+
+def test_tasma_ve_eksik():
+    r = random.Random(1)
+    kendi = [{"uri": uri(r), "sanatcilar": ["Me"]} for _ in range(10)]
+    tan = [{"uri": uri(r), "sanatcilar": [f"A{i}"]} for i in range(12)]
+    s = liste.sandwich(kendi, tan, oran=0.25)                                     # wants 4, room for 2
+    assert s["istatistik"]["kendi"] == 2 and s["istatistik"]["tasma"] == 2
+    s = liste.sandwich(kendi[:1], tan * 1 + [{"uri": uri(r), "sanatcilar": [f"B{i}"]} for i in range(60)], oran=0.2)
+    assert s["istatistik"]["eksik"] > 0 and any("gerekiyor" in u for u in s["uyarilar"])
+    s = liste.sandwich(kendi, tan[:3])                                            # too few well-known ones
+    assert s["istatistik"]["kendi"] == 0 and s["uyarilar"]
+    s = liste.sandwich(kendi, tan, oran=0.9)
+    assert s["istatistik"]["hedef_oran"] == 0.25 and any("arasında olmalı" in u for u in s["uyarilar"])
+
+
+def test_temizleme():
+    r = random.Random(2)
+    u = uri(r)
+    tan = [{"uri": u, "sanatcilar": ["A"]}, {"uri": u, "sanatcilar": ["A"]}, {"uri": "bozuk", "sanatcilar": ["B"]}]
+    s = liste.sandwich([], tan)
+    assert len(s["sira"]) == 1 and len(s["uyarilar"]) == 2
+
+
+def test_uri_normalize():
+    i = "4uLU6hMCjMI75M1A2tKUQC"
+    for g in (f"spotify:track:{i}", f"https://open.spotify.com/track/{i}", f"https://open.spotify.com/track/{i}?si=abc123",
+              f"open.spotify.com/intl-tr/track/{i}", f" <https://open.spotify.com/embed/track/{i}> ",
+              f"http://open.spotify.com/intl-pt-br/track/{i}#x"):
+        assert liste.uri_normalize(g) == f"spotify:track:{i}", g
+    for g in ("", None, f"https://open.spotify.com/album/{i}", f"spotify:playlist:{i}", "https://spotify.link/abc",
+              f"spotify:track:{i}x", "https://evil.example/track/" + i):
+        assert liste.uri_normalize(g) is None, g
+
+
+def test_isimler_durust():
+    for tema in liste.TEMALAR:
+        for t in range(60):
+            ad = liste.isim_uret(tema, t)
+            assert 0 < len(ad) <= liste.AD_SINIR and not liste.ad_denetle(ad), (tema, ad)
+            ac = liste.aciklama_uret(tema, t, 48, 190)
+            assert 0 < len(ac) <= liste.ACIKLAMA_SINIR and not liste.ad_denetle(ac, sinir=liste.ACIKLAMA_SINIR), ac
+        oneriler = liste.isim_onerileri(tema, 1)
+        assert len(oneriler) == 5 and len(set(oneriler)) == 5
+    assert liste.isim_uret("uyku", 5) == liste.isim_uret("uyku", 5)
+    assert len({liste.isim_uret("uyku", t) for t in range(40)}) >= 10
+
+
+def test_kara_liste():
+    kotu = ["Spotify Sleep Mix", "Official Deep Sleep", "Peaceful Piano", "deep focus", "This Is Sleep",
+            "Sleep · Proven to cure insomnia", "Discover Weekly Calm", "Resmi Uyku Listesi", "Top 50 Sleep", "#1 Sleep",
+            "Sleep Music (Apple Music)", "x" * 81, "   "]
+    for ad in kotu:
+        assert liste.ad_denetle(ad), ad
+    assert liste.ad_denetle("Sleep like Ludovico Einaudi", ["Ludovico Einaudi"])
+    assert liste.ad_denetle("Max Richter Sleep Hours", ["Max Richter"])
+    assert not liste.ad_denetle("Rainy Night · Soft Piano", ["Rain"])                # an artist called "Rain": our word
+    assert not liste.ad_denetle("Deep Sleep · Soft Piano & Rain")
+    assert not liste.ad_denetle("Sleep · Warm Pads", ["Somebody Else"])
+
+
+def test_kapak():
+    veri, info = liste.kapak_jpeg("Deep Sleep · Soft Piano & Rain", 3, yazi=True)
+    assert veri[:3] == b"\xff\xd8\xff" and len(base64.b64encode(veri)) <= 256 * 1024
+    from PIL import Image
+    import io
+    assert Image.open(io.BytesIO(veri)).size == (640, 640) and info["boyut"] == 640
+    assert liste.kapak_jpeg("Deep Sleep", 3)[0] == liste.kapak_jpeg("Deep Sleep", 3)[0]
+
+
+def test_yayin_durumu():
+    with tempfile.TemporaryDirectory() as d, mock.patch.object(liste.ayarlar, "CIKTI", Path(d)), \
+            mock.patch.object(liste.ayarlar, "PAKET", Path(d) / "paket"):
+        teslim = [{"no": 1, "baslik": "Quiet Harbor", "tarz": "Sakin Piyano", "sure": 180},
+                  {"no": 2, "baslik": "Brown Noise for Sleep", "tarz": "Sadece Gürültü / Doğa", "sure": 600},
+                  {"no": 3, "baslik": "Hushed Moon", "tarz": "Uyku · Ninni", "sure": 240}]
+        b = {t["no"]: t for t in liste.yayin_birlestir(teslim)}
+        assert all(t["durum"] == "uretildi" for t in b.values()) and liste.kendi_yayinda(teslim) == []
+        (Path(d) / "paket" / "3 - Hushed Moon (Ambient)").mkdir(parents=True)
+        assert {t["no"]: t["durum"] for t in liste.yayin_birlestir(teslim)}[3] == "paketlendi"
+        _, h = liste.yayin_guncelle(1, durum="yayinda")
+        assert h and "Spotify linkini" in h
+        _, h = liste.yayin_guncelle(1, spotify="https://open.spotify.com/album/4uLU6hMCjMI75M1A2tKUQC")
+        assert h
+        r, h = liste.yayin_guncelle(1, spotify="https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC?si=x")
+        assert h is None and r["durum"] == "yayinda" and r["spotify_uri"] == "spotify:track:4uLU6hMCjMI75M1A2tKUQC"
+        liste.yayin_guncelle(2, durum="dagitimciya_yuklendi")
+        k = liste.kendi_yayinda(teslim)
+        assert [p["no"] for p in k] == [1] and k[0]["uri"] == "spotify:track:4uLU6hMCjMI75M1A2tKUQC"
+        h = liste.haftalik_yukleme(teslim)
+        assert h["yuklenen"] == 1 and h["gurultu"] == 1
+        sonra = datetime.datetime.now().astimezone() + datetime.timedelta(days=8)
+        assert liste.haftalik_yukleme(teslim, simdi=sonra)["yuklenen"] == 0
+        r, _ = liste.yayin_guncelle(1, spotify="")
+        assert r["durum"] == "dagitimciya_yuklendi" and liste.kendi_yayinda(teslim) == []
+        assert (Path(d) / "_yayin.json").exists()
+
+
+if __name__ == "__main__":
+    for ad, f in sorted(globals().items()):
+        if ad.startswith("test_") and callable(f):
+            f(); print("ok", ad)

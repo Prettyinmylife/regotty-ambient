@@ -1,5 +1,6 @@
 {
   "AMBIENT_CIKTI": "~/Desktop/Ambient",
   "AMBIENT_KUTUPHANE": "~/ambient-kutuphane",
-  "AMBIENT_EKLENTISIZ": "0"
+  "AMBIENT_EKLENTISIZ": "0",
+  "SPOTIFY_CLIENT_ID": ""
 }

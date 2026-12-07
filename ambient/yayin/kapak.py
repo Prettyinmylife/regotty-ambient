@@ -300,7 +300,7 @@ def _yaz(d, xy, s, f, iz):
         x += d.textlength(ch, font=f) + iz
 
 
-def ciz_manzara(baslik, sanatci, tohum=None, ruya=False, n=3000, palet=None, sahne=None):
+def ciz_manzara(baslik, sanatci, tohum=None, ruya=False, n=3000, palet=None, sahne=None, metin=True):
     h = int(hashlib.sha256(f"{baslik}|{sanatci}|manzara".encode()).hexdigest()[:8], 16)
     rng = np.random.default_rng(h if tohum is None else tohum)
     ad = palet or list(MANZARA_PALETLER)[int(rng.integers(len(MANZARA_PALETLER)))]
@@ -440,8 +440,9 @@ def ciz_manzara(baslik, sanatci, tohum=None, ruya=False, n=3000, palet=None, sah
     gr = gr * 0.022 * (0.4 + 0.8 * np.sqrt(np.clip(lum, 0, 1))) + _bul(rng.normal(0, 1, (n, n)).astype(np.float32), 1.2) * 0.02
     a = a + gr[..., None]
     img = Image.fromarray((np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8))
-    img = _metin(img, n, baslik, sanatci, txt, ruya, rng)
-    return img, {"stil": "f" if ruya else "d", "palet": ad, "sahne": sahne}
+    if metin:                                                                    # a playlist cover leaves the words out
+        img = _metin(img, n, baslik, sanatci, txt, ruya, rng)
+    return img, {"stil": "f" if ruya else "d", "palet": ad, "sahne": sahne, "yazi_rengi": txt}
 
 
 def _huzme(a, kapsama, lx, ly, n, guc=0.3):
@@ -485,6 +486,17 @@ def _gol(a, rng, n, yy, xx, yw, lx, r, isil, pus, yakin):
 def ciz_ambient(baslik, sanatci, tohum=None):
     """style d, for an ambient piece: a painted landscape (ciz_manzara)"""
     return ciz_manzara(baslik, sanatci, tohum)
+
+
+def ciz_liste_kapagi(ad, tohum=None, n=640, yazi=False):
+    """a playlist's cover (Playlist Studio): the painted landscape of style d with no artist line -- the playlist is
+    not a release of anyone's. Drawn at twice the size and scaled down (a 640 px landscape keeps its detail); the
+    playlist's name, small and centred low, only when `yazi` (Spotify shows the name beside the cover anyway)"""
+    img, info = ciz_manzara(ad or "liste", "", tohum, n=2 * n, metin=False)
+    if yazi and str(ad or "").strip():
+        rng = np.random.default_rng(0)
+        img = _metin(img, 2 * n, str(ad).strip(), "", info["yazi_rengi"], True, rng)
+    return img.resize((n, n), Image.LANCZOS), {**info, "stil": "liste"}
 
 
 def ciz_ruya(baslik, sanatci, tohum=None):

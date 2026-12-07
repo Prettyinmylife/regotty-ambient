@@ -1,0 +1,188 @@
+"""The page's server, end to end over HTTP on a free port, in temp folders (no real Spotify, no jobs started): release
+states, Playlist Studio's sandwich / names / cover, the Spotify sign-in redirects, the waveform, the noise style's
+limits.
+    python tests/test_sunucu.py        (or: python tests/hepsi.py)"""
+import http.client
+import json
+import os
+import sys
+import tempfile
+import threading
+from contextlib import contextmanager
+from pathlib import Path
+from unittest import mock
+from urllib.parse import parse_qs, urlparse
+
+import numpy as np
+
+KOK = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(KOK / "ambient"))
+
+import ayarlar  # noqa: E402
+import soundfile as sf  # noqa: E402
+import spotify  # noqa: E402
+import sunucu  # noqa: E402
+
+CID = "0123456789abcdef0123456789abcdef"
+LINK = "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC?si=abc"
+
+
+@contextmanager
+def sunucu_ac():
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+        cikti = d / "cikti"; cikti.mkdir()
+        rng = np.random.default_rng(1)
+        for no, ad, tarz in ((1, "Quiet Harbor", "Sakin Piyano"), (2, "Brown Noise for Sleep", "Sadece Gürültü / Doğa")):
+            sf.write(cikti / f"{no} - {ad}.wav", (rng.standard_normal((44100 * 3, 2)) * 0.1).astype(np.float32), 44100)
+            (cikti / f"{no} - {ad}.json").write_text(json.dumps({"tarz_adi": tarz, "olcum": {"sure_sn": 3.0, "lufs": -20},
+                                                                  "tohum": no, "doga": "yok"}), encoding="utf-8")
+        env = {k: v for k, v in os.environ.items() if k != "SPOTIFY_CLIENT_ID"}
+        env["SPOTIFY_CLIENT_ID"] = CID
+        with mock.patch.object(ayarlar, "CIKTI", cikti), mock.patch.object(ayarlar, "PAKET", d / "paket"), \
+                mock.patch.object(spotify, "TOKEN_DOSYA", d / "spotify.json"), \
+                mock.patch.object(spotify, "AYAR_DOSYA", d / "ayarlar.json"), \
+                mock.patch.object(sunucu, "DALGA_DIR", d / "dalga"), mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(spotify.requests, "request", side_effect=AssertionError("Spotify'a gerçek istek")), \
+                mock.patch.object(spotify.requests, "post", side_effect=AssertionError("Spotify'a gerçek istek")):
+            srv = sunucu.ThreadingHTTPServer(("127.0.0.1", 0), sunucu.Isleyici)
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            try:
+                yield srv.server_address[1], d
+            finally:
+                srv.shutdown(); srv.server_close()
+
+
+def iste(port, yontem, yol, govde=None):
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
+    b = json.dumps(govde).encode() if govde is not None else None
+    c.request(yontem, yol, body=b, headers={"Content-Type": "application/json"} if b else {})
+    r = c.getresponse()
+    veri = r.read()
+    tur = r.getheader("Content-Type") or ""
+    c.close()
+    return r.status, (json.loads(veri) if "json" in tur else veri), dict(r.getheaders())
+
+
+def test_yayin_ve_kendi_parcalar():
+    with sunucu_ac() as (port, d):
+        k, v, _ = iste(port, "GET", "/api/ambient/yayin")
+        assert k == 200 and [p["durum"] for p in v["parcalar"]] == ["uretildi", "uretildi"]
+        assert v["haftalik"]["yuklenen"] == 0 and [x["k"] for x in v["durumlar"]][-1] == "yayinda"
+        k, v, _ = iste(port, "POST", "/api/ambient/yayin", {"no": 1, "spotify": "https://open.spotify.com/album/4uLU6hMCjMI75M1A2tKUQC"})
+        assert k == 400
+        k, v, _ = iste(port, "POST", "/api/ambient/yayin", {"no": 9, "durum": "paketlendi"})
+        assert k == 404
+        k, v, _ = iste(port, "POST", "/api/ambient/yayin", {"no": 1, "spotify": LINK})
+        assert k == 200 and next(p for p in v["parcalar"] if p["no"] == 1)["durum"] == "yayinda"
+        k, v, _ = iste(port, "POST", "/api/ambient/yayin", {"no": 2, "durum": "dagitimciya_yuklendi"})
+        assert v["haftalik"] == {"gun": 7, "yuklenen": 1, "gurultu": 1}
+        k, v, _ = iste(port, "GET", "/api/ambient/liste/kendi")
+        assert k == 200 and [p["uri"] for p in v["kendi"]] == ["spotify:track:4uLU6hMCjMI75M1A2tKUQC"]
+        assert (d / "cikti" / "_yayin.json").exists()
+        k, v, _ = iste(port, "GET", "/api/ambient/teslimler")                       # the state file is not a piece
+        assert k == 200 and len(v["teslimler"]) == 2
+
+
+def test_sandwich_isim_kapak():
+    with sunucu_ac() as (port, _):
+        tan = [{"uri": f"spotify:track:{i:022d}", "ad": f"T{i}", "sanatcilar": [f"A{i % 7}"]} for i in range(40)]
+        kendi = [{"uri": f"spotify:track:{'k' * 21}{i}", "ad": f"K{i}", "sanatcilar": ["Me"]} for i in range(5)]
+        k, v, _ = iste(port, "POST", "/api/ambient/liste/sandwich", {"kendi": kendi, "taninmis": tan, "oran": 0.12, "tohum": 3})
+        assert k == 200 and v["ihlaller"] == [] and v["istatistik"]["kendi"] == 5 and len(v["sira"]) == 45
+        k, v2, _ = iste(port, "POST", "/api/ambient/liste/sandwich", {"kendi": kendi, "taninmis": tan, "oran": 0.12, "tohum": 3})
+        assert [p["uri"] for p in v2["sira"]] == [p["uri"] for p in v["sira"]]
+        k, _, _ = iste(port, "POST", "/api/ambient/liste/sandwich", {"kendi": [], "taninmis": [], "oran": "x"})
+        assert k == 400
+        sira = v["sira"]
+        sira[0], sira[1] = sira[1], sira[0]
+        ilk_kendi = next(i for i, p in enumerate(sira) if p["tur"] == "kendi")
+        sira.insert(0, sira.pop(ilk_kendi))                                        # dragged to the top: a rule broken
+        k, v, _ = iste(port, "POST", "/api/ambient/liste/denetle", {"sira": sira})
+        assert k == 200 and any(i["kural"] == "bas" for i in v["ihlaller"]) and v["istatistik"]["kendi"] == 5
+        k, v, _ = iste(port, "POST", "/api/ambient/liste/isim", {"tema": "uyku", "tohum": 4, "parcaSayisi": 45, "sureDk": 160})
+        assert k == 200 and len(v["adlar"]) == 5 and v["aciklama"] and "uyku" in v["temalar"]
+        k, v, _ = iste(port, "POST", "/api/ambient/liste/isim", {"ad": "Official Spotify Sleep", "aciklama": "ok"})
+        assert k == 200 and len(v["ad"]) >= 2 and v["aciklama"] == []
+        k, v, _ = iste(port, "POST", "/api/ambient/liste/isim", {"tema": "yok"})
+        assert k == 400
+        k, veri, h = iste(port, "GET", "/api/ambient/liste/kapak?ad=Deep%20Sleep&tohum=5&yazi=1")
+        assert k == 200 and h["Content-Type"] == "image/jpeg" and veri[:3] == b"\xff\xd8\xff" and len(veri) < 192 * 1024
+
+
+def test_olustur():
+    with sunucu_ac() as (port, _):
+        uris = [f"spotify:track:{i:022d}" for i in range(10)]
+        k, v, _ = iste(port, "POST", "/api/ambient/liste/olustur", {"ad": "Sleep with Max Richter", "uris": uris,
+                                                                    "sanatcilar": ["Max Richter"]})
+        assert k == 400 and "Max Richter" in v["error"]
+        k, v, _ = iste(port, "POST", "/api/ambient/liste/olustur", {"ad": "Deep Sleep · Soft Piano", "uris": uris + uris[:1]})
+        assert k == 400
+        k, v, _ = iste(port, "POST", "/api/ambient/liste/olustur", {"ad": "Deep Sleep · Soft Piano", "uris": uris})
+        assert k == 401 and v["girisGerekli"]                                       # not signed in
+        with mock.patch.object(spotify, "liste_olustur", side_effect=spotify.SpotifyHata(spotify.LIMIT_403, 403)):
+            k, v, _ = iste(port, "POST", "/api/ambient/liste/olustur", {"ad": "Deep Sleep · Soft Piano", "uris": uris,
+                                                                        "kapak": {"tohum": 2, "yazi": False}})
+        assert k == 403 and v["limit"] and v["uriListesi"].split("\n") == uris and "Premium" in v["error"]
+        with mock.patch.object(spotify, "liste_olustur", return_value={"id": "P", "link": "L", "eklenen": 10, "kapak": "yuklendi"}) as m:
+            k, v, _ = iste(port, "POST", "/api/ambient/liste/olustur", {"ad": "Deep Sleep · Soft Piano", "aciklama": "Calm.",
+                                                                        "uris": uris, "kapak": {"tohum": 2}})
+        assert k == 200 and v["eklenen"] == 10
+        a = m.call_args[0]
+        assert a[0] == "Deep Sleep · Soft Piano" and a[2] == uris and a[4][:3] == b"\xff\xd8\xff"
+
+
+def test_spotify_giris_yonlendirmeleri():
+    with sunucu_ac() as (port, d):
+        k, v, _ = iste(port, "GET", "/api/ambient/spotify/durum")
+        assert k == 200 and not v["bagli"] and v["redirectUri"] == f"http://127.0.0.1:{port}/spotify/callback"
+        k, v, _ = iste(port, "GET", "/api/ambient/spotify/giris?json=1")
+        q = parse_qs(urlparse(v["url"]).query)
+        assert k == 200 and q["redirect_uri"] == [f"http://127.0.0.1:{port}/spotify/callback"]
+        k, _, h = iste(port, "GET", "/api/ambient/spotify/giris")
+        assert k == 302 and h["Location"].startswith(spotify.AUTH_URL)
+        k, _, h = iste(port, "GET", "/spotify/callback?code=x&state=sahte")
+        assert k == 302 and h["Location"].startswith("/#/ayarlar?spotify=hata")
+        k, _, h = iste(port, "GET", "/spotify/callback?error=access_denied&state=x")
+        assert k == 302 and "spotify=hata" in h["Location"]
+        k, v, _ = iste(port, "POST", "/api/ambient/spotify/ara", {"q": "rain"})
+        assert k == 401
+        k, v, _ = iste(port, "POST", "/api/ambient/spotify/clientid", {"clientId": "bozuk"})
+        assert k == 400
+        with mock.patch.dict(os.environ, {}, clear=True):
+            k, v, _ = iste(port, "POST", "/api/ambient/spotify/clientid", {"clientId": CID})
+            assert k == 200 and v["clientId"] == CID
+            assert json.loads((d / "ayarlar.json").read_text(encoding="utf-8"))["SPOTIFY_CLIENT_ID"] == CID
+        k, v, _ = iste(port, "POST", "/api/ambient/spotify/cikis", {})
+        assert k == 200 and not v["bagli"]
+
+
+def test_dalga_ve_durum():
+    with sunucu_ac() as (port, d):
+        k, v, _ = iste(port, "GET", "/api/ambient/dalga/1%20-%20Quiet%20Harbor.wav")
+        assert k == 200 and len(v["tepeler"]) == 240 and max(v["tepeler"]) == 1.0 and v["sure"] == 3.0
+        assert list((d / "dalga").glob("*.json"))
+        k, v2, _ = iste(port, "GET", "/api/ambient/dalga/1%20-%20Quiet%20Harbor.mp3")    # no mp3: the wav's
+        assert k == 200 and v2 == v
+        for kotu in ("..%2Fx.wav", "_yayin.json", "1%20-%20Yok.wav"):
+            k, _, _ = iste(port, "GET", f"/api/ambient/dalga/{kotu}")
+            assert k == 404, kotu
+        k, v, _ = iste(port, "GET", "/api/ambient/durum")
+        assert k == 200 and {"kutuphane", "cikti", "eklentiler", "vital", "ffmpeg"} <= set(v)
+
+
+def test_gurultu_sinirlari():
+    with sunucu_ac() as (port, _), mock.patch.object(sunucu.subprocess, "Popen", side_effect=AssertionError("iş başlatıldı")):
+        k, v, _ = iste(port, "POST", "/api/ambient/baslat", {"tarz": "gurultu", "dakika": 1, "doga": "kahve"})
+        assert k == 400 and "2 dakika" in v["error"]
+        k, v, _ = iste(port, "POST", "/api/ambient/baslat", {"tarz": "gurultu", "dakika": 5, "doga": "yok"})
+        assert k == 400
+        k, v, _ = iste(port, "POST", "/api/ambient/baslat", {"tarz": "uyku_ninni", "dakika": 5, "doga": "uzay"})
+        assert k == 400
+
+
+if __name__ == "__main__":
+    for ad, f in sorted(globals().items()):
+        if ad.startswith("test_") and callable(f):
+            f(); print("ok", ad)
