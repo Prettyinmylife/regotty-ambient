@@ -46,10 +46,35 @@ EKLENTI_KAYNAK = {"Vital": ("Vital (synthesizer, fabrika presetleri)", "https://
                   "FL Studio": ("FL Studio davul paketleri (lo-fi)", "https://www.image-line.com", "FL Studio lisansıyla")}
 
 
+GURULTU_KAYNAK = ("Sentezlenmiş gürültü / doğa sesi (regotty-ambient, açık DSP: FFT ile şekillendirilmiş beyaz / pembe / "
+                  "kahverengi gürültü, fan, yağmur, dalga, rüzgâr; kayıt ya da örnek yok)", "bu depo", "projenin kendi kodu")
+DOGA_AD = {"okyanus": "okyanus", "yagmur": "yağmur", "ruzgar": "rüzgâr", "beyaz": "beyaz gürültü",
+           "pembe": "pembe gürültü", "kahve": "kahverengi gürültü", "fan": "fan sesi"}
+
+
+def gurultu_mu(tarif):
+    """a noise-only piece (the gurultu style): no composition, no instrument recordings -- synthesised noise"""
+    return tarif.get("tarz") == "gurultu" or bool(tarif.get("beste", {}).get("gurultu"))
+
+
+def ai_aciklama(tarifler):
+    """the AI question answered with what these pieces are really made of"""
+    muzik = [t for t in tarifler if not gurultu_mu(t)]
+    parca = []
+    if muzik:
+        parca.append("kural tabanlı algoritmik beste + gerçek enstrüman kayıtları + synth ve efekt eklentileri")
+    if len(muzik) < len(tarifler):
+        parca.append("sentezlenmiş gürültü / doğa sesi (açık DSP)")
+    return "üretken yapay zekâ modeli kullanılmadı: " + "; ".join(parca)
+
+
 def araclar(tarifler):
-    """the libraries always; a plugin only when a piece really used it (its recipe's "eklentiler"), the built-in
-    stand-ins otherwise"""
-    out = list(ARACLAR)
+    """the libraries when a piece of music is among them (a noise-only release has none); a plugin only when a piece
+    really used it (its recipe's "eklentiler"), the built-in stand-ins otherwise; the noise synthesis when a noise
+    piece is among them"""
+    out = list(ARACLAR) if any(not gurultu_mu(t) for t in tarifler) else []
+    if any(gurultu_mu(t) for t in tarifler):
+        out.append(GURULTU_KAYNAK)
     kullanilan = {k for t in tarifler for k, v in t.get("eklentiler", {}).items() if v == "eklenti"}
     for anahtar, satir in EKLENTI_KAYNAK.items():
         if any(anahtar.lower() in k.lower() for k in kullanilan):
@@ -165,7 +190,9 @@ def main(argv=None):
         img, kinfo = kapak.ciz(yayin_adi, a.sanatci_adi, stil)
     img.save(out / "kapak.jpg", "JPEG", quality=95, subsampling=0)
 
-    dogali = sorted({p["doga"] for p in izler if p["doga"] != "yok"})
+    tarifler = [t for _, t, _ in parcalar]
+    gurultulu = [gurultu_mu(t) for t in tarifler]
+    dogali = sorted({DOGA_AD.get(p["doga"], p["doga"]) for p, g in zip(izler, gurultulu) if p["doga"] != "yok" and not g})
     form = {
         "kontrol": {"parcalar": {p["ad"]: p["kontrol"] for p in izler}, "kapak": f"kapak.py stil {kinfo['stil']} (dış görsel yok)"},
         "yayin": {"ad": yayin_adi, "tur": tur, "ana_sanatci": a.sanatci_adi, "cover": False,
@@ -174,9 +201,8 @@ def main(argv=None):
                   "p_satiri": f"{a.yil} {etiket}",
                   "label": etiket, "upc": "boş (RouteNote atar)", "toplam_sure": sure_yaz(toplam)},
         "parcalar": izler,
-        "ai": {"var": False, "aciklama": "üretken yapay zekâ modeli kullanılmadı: kural tabanlı algoritmik beste + gerçek "
-                                         "enstrüman kayıtları + synth ve efekt eklentileri",
-               "araclar": [{"ad": n, "link": u, "lisans": l} for n, u, l in araclar([t for _, t, _ in parcalar])]},
+        "ai": {"var": False, "aciklama": ai_aciklama(tarifler),
+               "araclar": [{"ad": n, "link": u, "lisans": l} for n, u, l in araclar(tarifler)]},
         "magazalar": {"tumu": True, "content_id": False},
     }
     (out / "routenote.json").write_text(json.dumps(form, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -191,14 +217,15 @@ def main(argv=None):
         "  eğitilmiş dedektör, 0 = gerçek, 1 = yapay; ikinci görüş):",
         *[f"    {p['sira']:2d}. {p['ad']}: {p['kontrol']['ai_izi']} (z {p['kontrol']['fourier_z']}, kapsama "
           f"{p['kontrol']['fourier_kapsama']}), SONICS {p['kontrol']['sonics']}" for p in izler],
-        "  Ses: " + parcalar[0][1].get("zincir", "kural tabanlı beste + gerçek enstrüman kayıtları; hiçbir aşamada sinir ağı yok"),
+        *[f"  Ses: {z}" for z in dict.fromkeys(t.get("zincir", "kural tabanlı beste + gerçek enstrüman kayıtları; hiçbir aşamada "
+                                                           "sinir ağı yok") for t in tarifler)],
         f"  Kapak: özgün çizim (stil {kinfo['stil']}), dış görsel yok",
         "",
         "YAYIN (ALBÜM) BİLGİLERİ",
         f"  Yayın adı: {yayin_adi}",
         f"  Yayın türü: {tur}" + ("" if tek else f" ({len(izler)} parça, toplam {y['toplam_sure']})"),
         f"  Ana sanatçı: {a.sanatci_adi}",
-        "  Cover mı?: Hayır -- özgün beste",
+        "  Cover mı?: Hayır -- " + ("özgün kayıt (sentezlenmiş gürültü / doğa sesi)" if all(gurultulu) else "özgün beste"),
         "  Genre: Electronic (birincil), New Age (ikincil) -- RouteNote'un listesinde Ambient yok",
         "  Dil: English (listede Instrumental yok; parça sözsüz, Lyrics = No)",
         f"  Contributor (zorunlu): Producer -- {a.sanatci_adi}",
@@ -218,14 +245,25 @@ def main(argv=None):
             "      ISRC: boş bırak (RouteNote atar)")],
         "",
         "YAPAY ZEKÂ BEYANI: Hayır -- üretken yapay zekâ modeli kullanılmadı.",
-        "  Nasıl yapıldı: kural tabanlı algoritmik beste (armoni, form, melodi kuralları + rastgele tohum; Brian Eno'nun",
-        "  generative müziği gibi) ve aşağıdaki kayıtlar/araçlar. Moderatör sorarsa:",
+        *([] if all(gurultulu) else [
+            "  Nasıl yapıldı: kural tabanlı algoritmik beste (armoni, form, melodi kuralları + rastgele tohum; Brian Eno'nun",
+            "  generative müziği gibi) ve aşağıdaki kayıtlar/araçlar."]),
+        *([] if not any(gurultulu) else [
+            ("  Nasıl yapıldı: " if all(gurultulu) else "  Gürültü parçaları: ") + "beste ve enstrüman kaydı yok; gürültü kodla "
+            "sentezlendi (beyaz / pembe /",
+            "  kahverengi gürültü FFT'de şekillendirilir, fan / yağmur / dalga / rüzgâr açık DSP ile), sonra ses seviyesi ve tepe "
+            "ayarlandı."]),
+        "  Moderatör sorarsa:",
         *[f"  {n}: {u} ({l})" for n, u, l in araclar([t for _, t, _ in parcalar])],
         "",
         "MAĞAZALAR VE ÜLKELER: hepsi, bütün ülkeler (cover değil, mekanik lisans gerekmez).",
         "  YouTube Content ID: KAPALI -- seçmek 'ses örnek, Creative Commons ya da kamu malı ses içermiyor, meditasyon müziği",
-        "  değil' beyanını onaylamak demek; bu parçalar CC0 / kamu malı enstrüman kayıtlarıyla çalınıyor"
-        + (f" (ve bir {', '.join(dogali)} dokusu var)" if dogali else "") + ". YouTube Music açık kalır.",
+        "  değil' beyanını onaylamak demek; "
+        + ("bu parçalar sentezlenmiş gürültü / doğa sesi (Content ID gürültü ve doğa sesi kayıtlarını genelde kabul etmez)" if all(gurultulu) else
+           "bu parçalar CC0 / kamu malı enstrüman kayıtlarıyla çalınıyor"
+           + (f" (ve bir {', '.join(dogali)} dokusu var)" if dogali else "")
+           + (" ve gürültü parçaları içeriyor" if any(gurultulu) else ""))
+        + ". YouTube Music açık kalır.",
         "",
         "NOT: Spotify ve diğerleri art arda yüklenen çok sayıda benzer 'functional' parçayı (uyku/odak, kısa, aynı ad kalıbı)",
         "spam sayıp öneriden düşürebiliyor. Her yayını farklı tarz/ton/uzunlukta tutmak ve az ama seçilmiş yayınlamak daha güvenli.",
