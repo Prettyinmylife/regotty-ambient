@@ -13,7 +13,7 @@ her zaman aynı parçayı verir (gerçek eklentilerin bıraktığı çok küçü
 - AI izi kontrolü: AI müzik dedektörlerinin aradığı "decoder tarağı" testi
 - Yayın paketi: FLAC, MP3, 3000×3000 özgün kapak ve RouteNote formu alan alan; hiçbir yere göndermez
 - **Playlist Studio:** kendi Spotify hesabında, tanınmış parçaların arasına yayındaki kendi parçalarını kurallarla
-  yerleştiren ("sandviç") listeler kurar: her tür (uyku, ambient, beyaz gürültü …) ayrı liste, 20–200 şarkı. Giriş
+  yerleştiren ("sandviç") listeler kurar: her tür (uyku, ambient, beyaz gürültü …) ayrı liste, 20–200 şarkı, varsayılan en az 8 sa 40 dk. Giriş
   PKCE ile; depoda ve ayarlarda hiçbir sır yok
 - Tarayıcı arayüzü (altı sekme: Panel, Atölye, Kütüphane, Playlist Studio, Yayın, Ayarlar) ve komut satırı
 
@@ -158,6 +158,8 @@ listeye yapıştırabilirsin. Bu düğme bağlanmadan da çalışır.
 
 - **Liste uzunluğu** 20–200 şarkı arası seçilir (varsayılan 200). Liste bu uzunluğa tanınmış parçalarla tamamlanır;
   fazla tanınmış parça sondan kesilir, kilitli olanlar kalır.
+- **Hedef süre (en az)** 1–12 saat arası seçilir. Varsayılan 8 sa 40 dk: bir yetişkinin gece uykusu (7–9 saat, ortası
+  8) ve 40 dakika. Sayaç süreyi hedefin yanında gösterir; altındaysa Studio kaç dakika eksik olduğunu yazar.
 - Kendi parçalarının payı %5–25 arası seçilir (varsayılan %12) ve en çok bu kadar olur: yayında yeterli parçan yoksa
   pay düşer. Gerçekleşen pay sayaçta görünür.
 - İlk 3 ve son 2 parça tanınmış parçadır. İki kendi parçan arasında en az 5 tanınmış parça olur. Aynı sanatçı arka
@@ -190,8 +192,8 @@ var:
 
 İki yolda da:
 
-- Senin parçaların ve sanatçı adların, zaten eklenmiş parçalar ve aynı kaydın başka sürümleri alınmaz; sanatçı başına en
-  çok 2 parça, 1 dakikadan kısa parça yok.
+- Senin parçaların ve sanatçı adların, zaten eklenmiş parçalar ve aynı kaydın başka sürümleri alınmaz; 1 dakikadan kısa
+  parça yok.
 - **Sözlü görünen parça alınmaz:** Spotify'da "explicit" işaretli olanlar ve adında `feat.`, `ft.`, `(with …)`, `lyrics`,
   `slowed`, `sped up`, `commentary`, `interview` geçenler. Spotify artık tür ya da "enstrümantal mı" bilgisi vermediği için
   bu bir tahmindir. Kaçan olursa listede **sözlü?** işareti, **sözlü görüneni çıkar** düğmesi ve satırdaki **engelle**
@@ -200,6 +202,17 @@ var:
   parçaları ve öteki türlerin taslakları önce atlanır. Yeni parça kalmayınca eski parçalar yeniden kullanılır ve Studio
   kaç tanesinin tekrar olduğunu yazar.
 - Kaç parça gerektiği liste uzunluğundan hesaplanır (ör. 200 şarkı ve yayında 4 parça için 196 tanınmış parça).
+- **Süre hedefi:** her boş yer için kalan süreden kısa olan parça önce kenara konur, yani uzun parçalar önce girer. Liste
+  dolunca toplam süre hedefe ulaşmış olur; yeterince uzun parça yoksa Studio kaç dakika eksik kaldığını yazar.
+- Bu kurallardan bazıları yalnızca yeni parça kalmayınca gevşer, her seferinde bir tanesi ve şu sırayla:
+  1. **Sanatçı sınırı:** önce sanatçı başına en çok 2 parça alınır. Yeni sanatçı kalmazsa her 40 şarkı için 1 parça
+     (200 şarkıda en çok 5) olur. Bazı türlerde (ör. beyaz gürültü) az sayıda sanatçı yüzlerce parça çıkarıyor.
+  2. **Süre:** kısa parçalar da alınır.
+  3. **Tekrar:** başka listelerindeki parçalar yeniden kullanılır.
+
+  Gevşeyen her kuralı ve kaç parçayı etkilediğini Studio notlarda yazar.
+- Spotify geçici bir hata (5xx) verirse okuma istekleri birkaç kez yeniden denenir; yazma istekleri (liste kurma) hiç
+  yeniden denenmez. Doldurma yarıda kesilirse o ana kadar bulunanlar eklenir.
 
 Kurulan listelerin kaydı ve engellenen sanatçılar `cikti/_studio.json` içinde tutulur.
 
@@ -266,14 +279,14 @@ Ortam değişkenleriyle ya da depo kökünde bir `ayarlar.json` ile değiştiril
 python tests/hepsi.py     # bütün testler; pytest, ses kaydı ya da Spotify hesabı gerekmez
 ```
 
-Son çalıştırma: **56 test geçti, 0 kaldı.**
+Son çalıştırma: **58 test geçti, 0 kaldı.**
 
 | Dosya | Test | Neyi doğrular |
 |---|---|---|
 | `tests/test_desenler.py` | 6 | Yeni melodi yazıcıları, notalar düzeyinde: aynı tohum aynı parça, nota aralığı, akor uyumu, sakinlik, çeşitlilik, faz kayması, Euclid deseni |
-| `tests/test_liste.py` | 22 | Sandviç kuralları 400 rastgele durumda (baş / son koruması, en az aralık, aynı sanatçı yok, tekrar yok, oran), kilitler, eşit aralık, aynı tohum aynı sıra, liste uzunluğu ve kesme sırası, yasak kelimeler, kapak boyutu, yayın durumları; otomatik doldurma: hedef sayı, havuz sıralaması, seçim kuralları, tema tahmini, sözlü parça ve liste adı süzgeci, engelli sanatçı, kullanılmış parçanın sona kalması, Studio kaydı |
-| `tests/test_spotify.py` | 19 | `requests` taklit edilir, gerçek Spotify'a gidilmez: PKCE (RFC 7636 örneği), giriş, anahtar yenileme, 401'de bir kez yenileyip yeniden deneme, 429'da `Retry-After` kadar bekleme, 403 mesajı, 100'erli ekleme, kapak yükleme, popüler liste arama (sözlü adlı listeler gizlenir), aramadan ve havuzdan doldurma, paralel bakış ve 429, sözlü ve kullanılmış parçaların atlanması |
-| `tests/test_sunucu.py` | 9 | Arayüz sunucusu geçici klasörlerde, gerçek HTTP ile: uç noktalar, Spotify yönlendirmeleri, liste kurma, yayın durumları, otomatik doldurma (429'da bulunanlar korunur), liste uzunluğu, kurulan listelerin kaydı, sanatçı engeli ve tekrarın sona kalması |
+| `tests/test_liste.py` | 23 | Sandviç kuralları 400 rastgele durumda (baş / son koruması, en az aralık, aynı sanatçı yok, tekrar yok, oran), kilitler, eşit aralık, aynı tohum aynı sıra, liste uzunluğu ve kesme sırası, yasak kelimeler, kapak boyutu, yayın durumları; otomatik doldurma: hedef sayı, havuz sıralaması, seçim kuralları, tema tahmini, sözlü parça ve liste adı süzgeci, engelli sanatçı, kullanılmış parçanın sona kalması, süre hedefi (önce uzun parçalar) ve kuralların sırayla gevşemesi, Studio kaydı |
+| `tests/test_spotify.py` | 20 | `requests` taklit edilir, gerçek Spotify'a gidilmez: PKCE (RFC 7636 örneği), giriş, anahtar yenileme, 401'de bir kez yenileyip yeniden deneme, 429'da `Retry-After` kadar bekleme, 403 mesajı, 100'erli ekleme, kapak yükleme, popüler liste arama (sözlü adlı listeler gizlenir), aramadan ve havuzdan doldurma, paralel bakış ve 429, sözlü ve kullanılmış parçaların atlanması, 5xx'te yalnızca okumanın yeniden denenmesi |
+| `tests/test_sunucu.py` | 9 | Arayüz sunucusu geçici klasörlerde, gerçek HTTP ile: uç noktalar, Spotify yönlendirmeleri, liste kurma, yayın durumları, otomatik doldurma (429'da ve 5xx'te bulunanlar korunur, süre hedefi), liste uzunluğu, kurulan listelerin kaydı, sanatçı engeli ve tekrarın sona kalması |
 
 Testlerin dışında elle ölçülüp doğrulananlar:
 

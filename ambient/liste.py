@@ -519,24 +519,40 @@ def _ad_anahtari(p):
 
 
 class Secim:
-    """the auto fill's picks, tried one by one in the order found: none of yours (track or artist), none already on
-    the list, none by an artist you blocked, none that looks sung, the same recording once (also when it is out on
-    another release: same name and artist), at most `sanatci_sinir` tracks per artist (counting the ones already on
-    the list), none shorter than `min_sure_ms`. A track already in one of your other playlists (`kullanilmis`) is put
-    aside, and taken only by `yedekten_doldur` -- when nothing new is left"""
+    """the auto fill's picks, tried one by one in the order found. Never: yours (track or artist), already on the list,
+    by an artist you blocked, looking sung, shorter than `min_sure_ms`, the same recording twice (also when it is out
+    on another release: same name and artist), more than `sanatci_gevsek` tracks by one artist.
+
+    Put aside first, and taken only when nothing else is left (`yedekten_doldur`, one rule eased at a time, in this
+    order):
+      - "sanatci": a 3rd track by an artist (over `sanatci_sinir`), counting the ones already on the list;
+      - "kisa_hedef": with a length to reach (`kalan_sure_ms`, the time the picks should add up to), a track shorter
+        than the time still wanted for each slot left -- so the longer ones go in first and the target is met when
+        the slots are full;
+      - "kullanildi": already in one of your other playlists (`kullanilmis`).
+    The same input in the same order always gives the same picks."""
+
+    GEVSEK_SIRA = ("sanatci", "kisa_hedef", "kullanildi")
 
     def __init__(self, adet, kendi=(), kendi_sanatcilar=(), mevcut=(), sanatci_sinir=2, min_sure_ms=60_000,
-                 kullanilmis=(), engelli=()):
+                 kullanilmis=(), engelli=(), kalan_sure_ms=0, sanatci_gevsek=None):
         self.adet = max(0, int(adet))
+        mevcut = list(mevcut)
         self.sanatci_sinir = max(1, int(sanatci_sinir))
+        # a long list may take a few more by one artist (one per 40 tracks) once the new artists run out
+        varsayilan = math.ceil((len(mevcut) + self.adet) / 40)
+        self.sanatci_gevsek = max(self.sanatci_sinir, int(sanatci_gevsek if sanatci_gevsek is not None else varsayilan))
         self.min_sure_ms = int(min_sure_ms or 0)
-        self.secilen, self.atlanan, self.yedek = [], Counter(), []
-        self.tekrar_serbest, self.yeniden = False, 0
+        self.kalan_sure_ms = max(0, int(kalan_sure_ms or 0))
+        self.secilen, self._atlanan, self.yedek = [], Counter(), []
+        self.serbest, self.gevsetilen, self.yeniden = set(), Counter(), 0
+        self._secilen_ms = 0
 
         def urileri(liste_):
             return {uri_normalize(p.get("uri") if isinstance(p, dict) else p) for p in liste_} - {None}
         self._kendi_uri = urileri(kendi)
         self._uri = urileri(mevcut)
+        self._yedek_uri = set()
         self._kullanilmis = urileri(kullanilmis) - self._uri - self._kendi_uri
         self._kendi_sanatci = {str(a).strip().casefold() for a in kendi_sanatcilar if str(a).strip()}
         for p in kendi:
@@ -550,6 +566,26 @@ class Secim:
     def dolu(self):
         return len(self.secilen) >= self.adet
 
+    @property
+    def tekrar_serbest(self):
+        return "kullanildi" in self.serbest
+
+    @tekrar_serbest.setter
+    def tekrar_serbest(self, deger):
+        (self.serbest.add if deger else self.serbest.discard)("kullanildi")
+
+    @property
+    def atlanan(self):
+        """left out, by reason: the ones turned down, and the ones still put aside"""
+        return self._atlanan + Counter(n for n, _ in self.yedek)
+
+    @property
+    def sure_esigi(self):
+        """the length each pick should have from here for the picks to reach `kalan_sure_ms` (0: none wanted)"""
+        bos = self.adet - len(self.secilen)
+        kalan = self.kalan_sure_ms - self._secilen_ms
+        return kalan / bos if bos > 0 and kalan > 0 else 0
+
     def elenir(self, uri):
         """known to be out before looking the track up (not a track link, yours, or already on the list)"""
         u = uri_normalize(uri)
@@ -558,59 +594,99 @@ class Secim:
     def kullanilmis_mi(self, uri):
         return uri_normalize(uri) in self._kullanilmis
 
+    def _neden(self, p, u, s):
+        """why the track can't go in now (None: it can), and whether that is only for now"""
+        if u in self._kendi_uri or s & self._kendi_sanatci:
+            return "kendi", False
+        if u is None or u in self._uri:
+            return "tekrar", False
+        if s & self._engelli:
+            return "engelli", False
+        if sozlu_mu(p):
+            return "sozlu", False
+        sure = p.get("sure_ms")
+        if sure and sure < self.min_sure_ms:
+            return "kisa", False
+        if _ad_anahtari(p) in self._adlar:
+            return "tekrar", False
+        en_cok = max((self._sayac[a] for a in s), default=0)
+        if en_cok >= self.sanatci_gevsek:
+            return "sanatci", False
+        if en_cok >= self.sanatci_sinir and "sanatci" not in self.serbest:
+            return "sanatci", True
+        if sure and sure < self.sure_esigi and "kisa_hedef" not in self.serbest:
+            return "kisa_hedef", True
+        if u in self._kullanilmis and "kullanildi" not in self.serbest:
+            return "kullanildi", True
+        return None, False
+
     def dene(self, p):
         """one track (a dict with "uri" and, if known, "ad", "sanatcilar", "sure_ms", "explicit") -> taken or not"""
         if self.dolu:
             return False
         u = uri_normalize(p.get("uri"))
-        neden = None
         s = _sanatcilar(p)
-        if u in self._kendi_uri or s & self._kendi_sanatci:
-            neden = "kendi"
-        elif u is None or u in self._uri:
-            neden = "tekrar"
-        elif s & self._engelli:
-            neden = "engelli"
-        elif sozlu_mu(p):
-            neden = "sozlu"
-        elif p.get("sure_ms") and p["sure_ms"] < self.min_sure_ms:
-            neden = "kisa"
-        elif _ad_anahtari(p) in self._adlar:
-            neden = "tekrar"
-        elif any(self._sayac[a] >= self.sanatci_sinir for a in s):
-            neden = "sanatci"
-        elif u in self._kullanilmis and not self.tekrar_serbest:
-            neden = "kullanildi"
-            self.yedek.append(p)
-        if neden:
-            self.atlanan[neden] += 1
+        neden, sonra = self._neden(p, u, s)
+        if neden and sonra:
+            if u in self._yedek_uri:                                                   # found twice: aside once
+                self._atlanan["tekrar"] += 1
+            else:
+                self._yedek_uri.add(u)
+                self.yedek.append((neden, p))
             return False
+        if neden:
+            self._atlanan[neden] += 1
+            return False
+        if max((self._sayac[a] for a in s), default=0) >= self.sanatci_sinir:
+            self.gevsetilen["sanatci"] += 1
+        if p.get("sure_ms") and p["sure_ms"] < self.sure_esigi:
+            self.gevsetilen["kisa_hedef"] += 1
         self._uri.add(u)
         if _ad_anahtari(p):
             self._adlar.add(_ad_anahtari(p))
         self._sayac.update(s)
+        self._secilen_ms += int(p.get("sure_ms") or 0)
         self.yeniden += u in self._kullanilmis
         self.secilen.append({**p, "uri": u, "tur": "taninmis", "kilitli": False})
         return True
 
-    def yedekten_doldur(self):
-        """nothing new left: the tracks put aside for being in your other playlists, in the order found"""
-        self.tekrar_serbest = True
-        yedek, self.yedek = self.yedek, []
-        for p in yedek:
+    def gevset(self, neden):
+        """ease one rule, and try the tracks put aside again, in the order found"""
+        self.serbest.add(neden)
+        yedek, self.yedek, self._yedek_uri = self.yedek, [], set()
+        for i, (n, p) in enumerate(yedek):
             if self.dolu:
+                self.yedek.extend(yedek[i:])
+                self._yedek_uri |= {uri_normalize(q.get("uri")) for _, q in yedek[i:]}
                 break
             self.dene(p)
 
+    def yedekten_doldur(self, tekrar=True):
+        """nothing new left: the tracks put aside, easing one rule at a time (artist cap, then length, then -- only
+        with `tekrar` -- the tracks in your other playlists)"""
+        for neden in self.GEVSEK_SIRA:
+            if self.dolu or (neden == "kullanildi" and not tekrar):
+                break
+            self.gevset(neden)
+
     def notlar(self):
-        """what was left out, in Turkish"""
+        """what was left out, and which rules had to be eased, in Turkish"""
         ad = {"tekrar": "zaten listede ya da aynı kayıt", "kendi": "senin parçan / sanatçın",
               "engelli": "engellediğin sanatçı", "sozlu": "sözlü görünüyor (explicit, feat., slowed…)",
               "kisa": "1 dakikadan kısa", "sanatci": f"sanatçı başına {self.sanatci_sinir} sınırı",
-              "kullanildi": "başka bir listende kullanılmış"}
+              "kisa_hedef": "süre hedefi için kısa", "kullanildi": "başka bir listende kullanılmış"}
         out = [f"{n} parça atlandı: {ad[k]}" for k, n in self.atlanan.most_common() if n]
+        if self.gevsetilen["sanatci"]:
+            out.append(f"Yeni sanatçı azdı: {self.gevsetilen['sanatci']} parça için sanatçı başına sınır "
+                       f"{self.sanatci_sinir} yerine en çok {self.sanatci_gevsek} oldu")
+        if self.gevsetilen["kisa_hedef"]:
+            out.append(f"Uzun parça yetmedi: {self.gevsetilen['kisa_hedef']} kısa parça da alındı")
         if self.yeniden:
             out.append(f"Yeterince yeni parça kalmadı: {self.yeniden} parça başka listelerinden yeniden kullanıldı")
+        if self.kalan_sure_ms and self._secilen_ms < self.kalan_sure_ms and self.secilen:
+            eksik = math.ceil((self.kalan_sure_ms - self._secilen_ms) / 60_000)
+            out.append(f"Süre hedefine {eksik // 60} sa {eksik % 60} dk eksik kaldı: liste uzunluğunu artır ya da "
+                       "havuzdan doldur")
         return out
 
 

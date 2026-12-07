@@ -367,6 +367,34 @@ def test_secim_engelli_ve_kullanilmis():
     assert any("yeniden kullanıldı" in n for n in s.notlar()) and any("engellediğin" in n for n in s.notlar())
 
 
+def test_secim_sure_hedefi_ve_gevsetme():
+    def p(i, ad, sanatci, sn):
+        return {"uri": _u(i), "ad": ad, "sanatcilar": [sanatci], "sure_ms": sn * 1000}
+    s = liste.Secim(6, kalan_sure_ms=6 * 180_000, sanatci_gevsek=3, kullanilmis=[_u(7)])
+    adaylar = [p(1, "A1", "A", 100),     # shorter than the 3 min each slot still needs: put aside
+               p(2, "B1", "B", 240), p(3, "B2", "B", 240),
+               p(4, "B3", "B", 240),     # B's 3rd: put aside (cap 2), allowed up to 3 later
+               p(5, "C1", "C", 160),     # 160 s >= (18 min - 8 min) / 4 slots
+               p(6, "D1", "D", 120),     # under the 147 s then still needed: put aside
+               p(7, "E1", "E", 300),     # in another playlist of yours: put aside
+               p(6, "D1", "D", 120)]     # found twice while aside
+    assert [s.dene(x) for x in adaylar] == [False, True, True, False, True, False, False, False]
+    assert dict(s.atlanan) == {"kisa_hedef": 2, "sanatci": 1, "kullanildi": 1, "tekrar": 1}
+    s.yedekten_doldur()                  # artist cap eased: B3 in; then D1 is long enough; then the length: A1
+    assert [x["ad"] for x in s.secilen] == ["B1", "B2", "C1", "B3", "D1", "A1"] and s.dolu
+    assert sum(x["sure_ms"] for x in s.secilen) >= 6 * 180_000 and s.yeniden == 0
+    assert s.gevsetilen["sanatci"] == 1 and dict(s.atlanan) == {"kullanildi": 1, "tekrar": 1}
+    notlar = s.notlar()
+    assert any("2 yerine en çok 3" in n for n in notlar) and not any("Süre hedefine" in n for n in notlar)
+
+    kisa = liste.Secim(2, kalan_sure_ms=20 * 60_000)                                  # too short to reach it
+    assert not kisa.dene(p(1, "T1", "X", 180)) and not kisa.dene(p(2, "T2", "Y", 180))
+    kisa.yedekten_doldur()
+    assert [x["ad"] for x in kisa.secilen] == ["T1", "T2"] and kisa.gevsetilen["kisa_hedef"] == 2
+    assert any("Süre hedefine 0 sa 14 dk eksik" in n for n in kisa.notlar())
+    assert liste.Secim(200).sanatci_gevsek == 5 and liste.Secim(30).sanatci_gevsek == 2
+
+
 def test_studio_kaydi():
     with tempfile.TemporaryDirectory() as d, mock.patch.object(liste.ayarlar, "CIKTI", Path(d)):
         assert liste.studio_oku() == {"listeler": [], "engelli": []} and not liste.kullanilmis_uriler()

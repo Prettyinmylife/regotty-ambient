@@ -357,6 +357,21 @@ def test_otomatik_havuz():
         assert len(secim2.secilen) == 2 and len(s.cagrilar) == 4
 
 
+def test_5xx_okumada_yeniden():
+    with ortam(gecerli_token()) as (s, _), mock.patch.object(spotify.time, "sleep") as uyu:
+        s.ekle("GET", "/v1/search", Yanit(503, {"error": {"status": 503, "message": "Service unavailable"}}))
+        s.ekle("GET", "/v1/search", Yanit(200, {"tracks": {"items": []}}))
+        assert spotify.ara("rain piano") == [] and uyu.call_count == 1                # a read: asked again
+    with ortam(gecerli_token()) as (s, _), mock.patch.object(spotify.time, "sleep") as uyu:
+        s.ekle("POST", "/v1/me/playlists", Yanit(500, {"error": {"status": 500, "message": "Server error"}}))
+        try:
+            spotify.istek("POST", "/me/playlists", json_govde={"name": "x"})
+            assert False
+        except spotify.SpotifyHata as e:                                             # a write: never twice
+            assert e.durum == 500 and len(s.cagrilar) == 1
+        uyu.assert_not_called()
+
+
 def test_otomatik_havuz_paralel_ve_429():
     import liste
     def u(i):

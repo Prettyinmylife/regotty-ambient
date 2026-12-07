@@ -33,16 +33,25 @@ interface Durum {
   aciklama: string; kapakTohum: number; kapakYazi: boolean; herkeseAcik: boolean;
   kural: { minAralik: number; basKoru: number; sonKoru: number };
   uzunluk: number;                                // the playlist's length, in tracks
+  hedefSure: number;                              // minutes it should last at least: a night's sleep and 40 more
   kendiElle: Record<string, boolean>;             // own tracks ticked / unticked by hand (else: the ones of this theme)
   havuz: { ad: string; uris: string[] }[];        // the auto fill's pool: one entry per playlist pasted
   koru: boolean;                                  // auto fill keeps the tracks already on the list
 }
 const ANAHTAR = 'ambient.studio';
+const HEDEF_SURE = 8 * 60 + 40;                   // 8 h (an adult's night of sleep, 7-9 h) + 40 min, in minutes
+const SURE_MIN = 60, SURE_MAX = 12 * 60;
+/** minutes -> "8 sa 40 dk" */
+const saatYaz = (dk: number) => {
+  const sa = Math.floor(dk / 60), m = Math.round(dk % 60);
+  return [sa ? `${sa} sa` : '', m ? `${m} dk` : ''].filter(Boolean).join(' ') || '0 dk';
+};
+const toplamMs = (l: SParca[]) => l.reduce((t, p) => t + (p.sure_ms ?? 0), 0);
 const yeniTohum = () => Math.floor(Math.random() * 2_000_000_000) + 1;
 const ilkDurum = (): Durum => ({
   taninmis: [], oran: 0.12, tohum: yeniTohum(), sira: null, tema: 'uyku', ad: '', aciklama: '',
   kapakTohum: yeniTohum(), kapakYazi: false, herkeseAcik: false, kural: { minAralik: 5, basKoru: 3, sonKoru: 2 },
-  uzunluk: 200, kendiElle: {}, havuz: [], koru: true,
+  uzunluk: 200, hedefSure: HEDEF_SURE, kendiElle: {}, havuz: [], koru: true,
 });
 const TEMA_SIRA = ['uyku', 'ambient', 'gurultu', 'piyano', 'yagmur', 'meditasyon', 'odak'];
 const TEMA_AD: Record<string, string> = {
@@ -219,6 +228,11 @@ function Taslak({ tema, onOzet }: { tema: string; onOzet: (t: string, n: number)
   const hedefSayi = ist?.hedef_taninmis ?? 30;
   const eksik = Math.max(0, hedefSayi - d.taninmis.length);
   const adet = d.koru ? eksik : hedefSayi;
+  const hedefMs = d.hedefSure * 60_000;
+  const sureMs = (ist?.sure_dk ?? 0) * 60_000;                     // the order as it stands
+  const sureEksikDk = Math.max(0, Math.ceil((hedefMs - sureMs) / 60_000));
+  // what the picks should add up to: the target, less what stays (the list as it is, or only your tracks)
+  const kalanSureMs = Math.max(0, hedefMs - (d.koru ? sureMs : toplamMs(kendiAktif)));
   const [dolduruluyor, setDolduruluyor] = useState<'arama' | 'havuz' | null>(null);
   const [notlar, setNotlar] = useState<string[]>([]);
   const [populer, setPopuler] = useState<PListe[] | null>(null);
@@ -261,7 +275,7 @@ function Taslak({ tema, onOzet }: { tema: string; onOzet: (t: string, n: number)
     setDolduruluyor(kaynak);
     const r = await api<{ parcalar: SParca[]; notlar: string[] }>('/api/ambient/liste/otomatik', {
       kaynak, tema, adet, mevcut, listeler: kaynak === 'havuz' ? d.havuz.map((h) => h.uris) : undefined,
-      digerTaslaklar: digerTaslaklar(tema),
+      digerTaslaklar: digerTaslaklar(tema), kalanSureMs,
     });
     setDolduruluyor(null);
     if (!r.ok) {
@@ -416,12 +430,36 @@ function Taslak({ tema, onOzet }: { tema: string; onOzet: (t: string, n: number)
             />
             <span className="flex justify-between text-[10px] cok-soluk"><span>20</span><span>200</span></span>
           </label>
+          <label className="flex-1 min-w-[240px]">
+            <span className="flex items-center justify-between text-xs mb-1">
+              <span className="amb-etiket !mb-0">Hedef süre (en az)</span>
+              <span className="vurgu font-semibold tabular-nums text-sm">{saatYaz(d.hedefSure)}</span>
+            </span>
+            <input
+              type="range" min={SURE_MIN} max={SURE_MAX} step={10} value={d.hedefSure} className="kaydirici"
+              style={{ ['--dolu' as string]: `${((d.hedefSure - SURE_MIN) / (SURE_MAX - SURE_MIN)) * 100}%` }}
+              onChange={(e) => guncelle({ hedefSure: Number(e.target.value) })} aria-valuetext={saatYaz(d.hedefSure)}
+            />
+            <span className="flex justify-between text-[10px] cok-soluk">
+              <span>1 sa</span>
+              <button type="button" className="underline decoration-dotted hover:text-[var(--yazi)]" onClick={() => guncelle({ hedefSure: HEDEF_SURE })}>
+                Uyku + 40 dk ({saatYaz(HEDEF_SURE)})
+              </button>
+              <span>12 sa</span>
+            </span>
+          </label>
           <dl className="flex items-center gap-5 text-sm" aria-live="polite">
             <div><dt className="text-[11px] cok-soluk">Toplam</dt><dd className="font-semibold tabular-nums text-lg">{ist?.toplam ?? 0}</dd></div>
             <div><dt className="text-[11px] cok-soluk">Tanınmış</dt><dd className="font-semibold tabular-nums text-lg">{ist?.taninmis ?? 0}</dd></div>
             <div><dt className="text-[11px] cok-soluk">Kendi</dt><dd className="font-semibold tabular-nums text-lg vurgu">{ist?.kendi ?? 0}</dd></div>
             <div><dt className="text-[11px] cok-soluk">Gerçek pay</dt><dd className="font-semibold tabular-nums text-lg">%{Math.round((ist?.pay ?? 0) * 100)}</dd></div>
-            <div><dt className="text-[11px] cok-soluk">Süre</dt><dd className="font-semibold tabular-nums text-lg">{ist?.sure_dk ? sureYaz(ist.sure_dk * 60) : '–'}</dd></div>
+            <div>
+              <dt className="text-[11px] cok-soluk">Süre / hedef</dt>
+              <dd className="font-semibold tabular-nums text-lg">
+                <span className={sureEksikDk ? 'text-[var(--uyari)]' : 'text-[var(--iyi)]'}>{ist?.sure_dk ? sureYaz(ist.sure_dk * 60) : '–'}</span>
+                <span className="text-xs soluk font-normal"> / {sureYaz(d.hedefSure * 60)}</span>
+              </dd>
+            </div>
           </dl>
           <div className="flex items-center gap-2">
             <button className="dugme" onClick={() => guncelle({ tohum: yeniTohum() })} disabled={!sira.length}
@@ -461,7 +499,7 @@ function Taslak({ tema, onOzet }: { tema: string; onOzet: (t: string, n: number)
 
       {/* auto fill */}
       <Kart baslik="Otomatik doldur" ikon={<WandSparkles size={15} />} id="otomatik" govdeSinif="p-4 md:p-5 flex flex-col gap-4"
-        sag={<span className="text-xs soluk tabular-nums">Hedef <b className="text-[var(--yazi)]">{hedefSayi}</b> tanınmış · {eksik > 0 ? <span className="text-[var(--uyari)]">{eksik} eksik</span> : 'tamam'}</span>}>
+        sag={<span className="text-xs soluk tabular-nums">Hedef <b className="text-[var(--yazi)]">{hedefSayi}</b> tanınmış · {eksik > 0 ? <span className="text-[var(--uyari)]">{eksik} eksik</span> : 'tamam'}{sureEksikDk > 0 && <> · süre <span className="text-[var(--uyari)]">{saatYaz(sureEksikDk)} eksik</span></>}</span>}>
         <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
           <span className="rozet rozet-vurgu !h-8 !px-3 !text-xs">Tür: {TEMA_AD[tema]}</span>
           <label className="flex items-center gap-2 text-xs soluk h-8">
@@ -473,7 +511,10 @@ function Taslak({ tema, onOzet }: { tema: string; onOzet: (t: string, n: number)
               ? `${d.uzunluk} şarkılık liste: ${kendiAktif.length} kendi parçan ve ${hedefSayi} tanınmış şarkı.`
               : `Bu türde seçili kendi parçan yok: ${hedefSayi} şarkılık bir taban kurulur, parçaların eklenince aralarına yerleşir.`}
             {' '}Yalnızca sözsüz şarkılar: tür filtreli arama, sözlü görünenler (explicit, feat., slowed) ve engellediğin sanatçılar alınmaz.
-            {!adet && ' Liste şu an hedefte; baştan doldurmak için "Eklediklerimi koru"yu kapat.'}
+            {' '}Süre hedefi ({saatYaz(d.hedefSure)}) için önce yeterince uzun şarkılar seçilir.
+            {!adet && (sureEksikDk > 0
+              ? ' Liste dolu ama süre hedefin altında: uzunluğu artır ya da "Eklediklerimi koru"yu kapatıp yeniden doldur.'
+              : ' Liste şu an hedefte; baştan doldurmak için "Eklediklerimi koru"yu kapat.')}
           </p>
         </div>
         <div className="grid md:grid-cols-2 gap-4 items-start">
@@ -481,7 +522,7 @@ function Taslak({ tema, onOzet }: { tema: string; onOzet: (t: string, n: number)
             <h3 className="text-sm font-medium flex items-center gap-2"><Search size={14} className="vurgu" aria-hidden /> Spotify aramasından</h3>
             <p className="text-xs soluk leading-relaxed">
               Spotify'ın tür etiketiyle arar (ör. <code className="font-mono">genre:"sleep"</code>, <code className="font-mono">genre:"white noise"</code>): bu türde sözlü pop şarkı çıkmaz.
-              Sanatçı başına en çok 2, senin parçaların hariç. Spotify dinlenme sayısı vermediği için hepsi hit olmayabilir; göndermeden önce göz at.
+              Sanatçı başına en çok 2 (yeni sanatçı kalmazsa uzun listede biraz daha), senin parçaların hariç. Spotify dinlenme sayısı vermediği için hepsi hit olmayabilir; göndermeden önce göz at.
             </p>
             <button className="dugme dugme-ana self-start" disabled={!spotify?.bagli || !!dolduruluyor || !adet} onClick={() => void doldur('arama')}>
               {dolduruluyor === 'arama' ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <WandSparkles size={14} aria-hidden />} Spotify'dan doldur{adet ? ` (${adet})` : ''}

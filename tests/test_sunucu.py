@@ -212,6 +212,19 @@ def test_otomatik_doldur():
             k, v, _ = iste(port, "POST", "/api/ambient/liste/otomatik", govde)
         assert k == 200 and [p["uri"] for p in v["parcalar"]] == [u(3)] and any("bulunanlar eklendi" in n for n in v["notlar"])
 
+        def kesik(sorgular, secim):                                                # Spotify hiccups after a few
+            for i, sn in ((11, 400), (12, 90), (13, 400)):
+                secim.dene({"uri": u(i), "ad": f"N{i}", "sanatcilar": [f"S{i}"], "sure_ms": sn * 1000})
+            raise spotify.SpotifyHata("Spotify 502: Bad gateway", 502)
+        istek = {"kaynak": "arama", "tema": "gurultu", "adet": 3, "kalanSureMs": 15 * 60_000}
+        with mock.patch.object(spotify, "otomatik_arama", side_effect=kesik):
+            k, v, _ = iste(port, "POST", "/api/ambient/liste/otomatik", istek)
+            assert k == 200 and [p["ad"] for p in v["parcalar"]] == ["N11", "N13", "N12"]   # the long ones first
+            assert any("bulunanlar eklendi" in n for n in v["notlar"])
+            assert any("Süre hedefine 0 sa 1 dk eksik" in n for n in v["notlar"])
+            k, v, _ = iste(port, "POST", "/api/ambient/liste/otomatik", {**istek, "kalanSureMs": "x"})
+            assert k == 400
+
 
 def test_sandwich_uzunluk():
     with sunucu_ac() as (port, _):

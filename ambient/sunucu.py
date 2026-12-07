@@ -413,14 +413,15 @@ def _otomatik(g):
     try:
         adet = min(max(int(g.get("adet") or 0), 1), 200)
         sinir = min(max(int(g.get("sanatciSinir") or 2), 1), 10)
+        kalan_sure = min(max(int(g.get("kalanSureMs") or 0), 0), 48 * 3_600_000)   # the time the picks should add up to
     except (TypeError, ValueError):
-        return 400, {"error": "Adet bir sayı olmalı"}
+        return 400, {"error": "Adet ve süre sayı olmalı"}
     teslimler = _teslimler()
     st = liste.studio_oku()
     diger = [u for u in (g.get("digerTaslaklar") or [])[:5000] if isinstance(u, str)]   # your other drafts
     secim = liste.Secim(adet, kendi=liste.kendi_yayinda(teslimler), kendi_sanatcilar=_kendi_sanatcilar(teslimler),
                         mevcut=_parcalar(g.get("mevcut")), sanatci_sinir=sinir, engelli=st["engelli"],
-                        kullanilmis=list(liste.kullanilmis_uriler()) + diger)
+                        kullanilmis=list(liste.kullanilmis_uriler()) + diger, kalan_sure_ms=kalan_sure)
     notlar = []
     if kaynak == "havuz":
         listeler = [x for x in (g.get("listeler") or [])[:50] if isinstance(x, (list, str))]
@@ -430,9 +431,9 @@ def _otomatik(g):
         notlar.append(f"Havuzda {len(havuz)} parça; {sum(h['kac'] > 1 for h in havuz)} tanesi birden çok listede")
         if spotify.durum()["bagli"]:
             kod, v = _spotify(spotify.otomatik_havuz, havuz, secim)
-            if kod != 200 and not (kod == 429 and secim.secilen):
+            if kod != 200 and not (kod in (429, 502) and (secim.secilen or secim.yedek)):
                 return kod, v
-            if kod == 429:
+            if kod != 200:                                         # a limit or a hiccup halfway: keep what was found
                 notlar.append(v["error"] + "; bulunanlar eklendi")
         else:
             for h in havuz:
@@ -442,9 +443,9 @@ def _otomatik(g):
             notlar.append("Spotify bağlı değil: adlar ve sanatçılar bilinmiyor, sanatçı sınırı uygulanamadı")
     else:
         kod, v = _spotify(spotify.otomatik_arama, liste.OTOMATIK[tema]["parca"], secim)
-        if kod != 200 and not (kod == 429 and secim.secilen):
+        if kod != 200 and not (kod in (429, 502) and (secim.secilen or secim.yedek)):
             return kod, v
-        if kod == 429:
+        if kod != 200:
             notlar.append(v["error"] + "; bulunanlar eklendi")
     if not secim.dolu:
         secim.yedekten_doldur()

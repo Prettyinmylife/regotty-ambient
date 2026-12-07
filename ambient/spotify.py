@@ -15,6 +15,7 @@ come in by search or by a pasted track link. Development Mode: the app owner nee
 added in the dashboard -- a 403 on creating a playlist usually means that.
 
 Rate limits: a 429 is waited out for its Retry-After (at most RETRY_SINIR s per wait, a few times), then reported.
+A 5xx from Spotify on a read is asked again a few times; a write (making a playlist) never is, so nothing is made twice.
 Nothing here streams, plays, follows or likes anything: it only builds your own playlists.
 """
 import base64
@@ -245,7 +246,7 @@ def _hata_metni(r):
 
 def istek(yontem, yol, json_govde=None, params=None, veri=None, basliklar=None):
     """one Web API call: 401 -> one refresh and again; 429 -> wait Retry-After and again (a few times, short waits);
-    other errors -> SpotifyHata with Turkish text"""
+    a 5xx on a read (GET) -> again after a second or two, a few times; other errors -> SpotifyHata with Turkish text"""
     url = yol if yol.startswith("http") else API + yol
     yenilendi = False
     for deneme in range(RETRY_DENEME + 1):
@@ -270,6 +271,9 @@ def istek(yontem, yol, json_govde=None, params=None, veri=None, basliklar=None):
                 raise SpotifyHata(f"Spotify istek sınırı doldu; {int(bekle)} sn sonra yeniden dene"
                                   + (" (geliştirici kotası)" if neden == "QUOTA_EXCEEDED" else ""), 429, neden)
             time.sleep(max(0.0, bekle))
+            continue
+        if r.status_code >= 500 and yontem == "GET" and deneme < RETRY_DENEME:     # Spotify's own hiccup: a read
+            time.sleep(1.0 + deneme)                                                # is safe to ask again
             continue
         if r.status_code >= 400:
             metin, neden = _hata_metni(r)
@@ -407,6 +411,8 @@ def otomatik_havuz(havuz, secim, bakis_siniri=None, isci=BAKIS_ISCI):
     yeni = [h for h in havuz if not secim.kullanilmis_mi(h["uri"])]
     eski = [h for h in havuz if secim.kullanilmis_mi(h["uri"])]
     bakilan = _havuz_gecis(yeni, secim, sinir, isci)
+    if not secim.dolu:
+        secim.yedekten_doldur(tekrar=False)                    # the artist cap and the length eased first: no calls
     if not secim.dolu and eski:
         secim.tekrar_serbest = True
         bakilan += _havuz_gecis(eski, secim, max(0, sinir - bakilan) + len(eski), isci)
