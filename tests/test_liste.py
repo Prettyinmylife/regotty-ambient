@@ -364,6 +364,13 @@ def test_sozlu_ve_liste_adi():
                "no guarantees - commentary"):
         assert liste.sozlu_mu({"ad": ad}), ad
     assert liste.sozlu_mu({"ad": "Weightless", "explicit": True})
+    assert liste.sozlu_mu({"ad": "Hold On, We're Going Home", "sanatcilar": ["Drake", "Majid Jordan"]})  # not explicit
+    assert liste.sozlu_mu({"ad": "Lullaby", "sanatcilar": ["the weeknd"]})                # case ignored
+    assert not liste.sozlu_mu({"ad": "Sleeping Lotus", "sanatcilar": ["Joep Beving"]})
+    s = liste.Secim(2)
+    assert not s.dene({"uri": _u(40), "ad": "Sacrifices", "sanatcilar": ["Drake", "2 Chainz"], "sure_ms": 200_000})
+    assert s.dene({"uri": _u(41), "ad": "Le Onde", "sanatcilar": ["Martin Jacoby"], "sure_ms": 200_000})
+    assert dict(s.atlanan) == {"sozlu": 1}
     for ad in ("Weightless", "Rain on the Window", "Deep Sleep 528 Hz", "Craft"):
         assert not liste.sozlu_mu({"ad": ad}), ad
     for ad in ("sad songs to sleep", "Calm songs to sleep to", "Sleep Rap", "Pop Hits", "slowed + reverb"):

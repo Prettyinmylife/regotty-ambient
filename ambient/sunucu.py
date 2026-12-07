@@ -563,7 +563,8 @@ def _gecmis():
     st = liste.studio_oku()
     ozet = [{**{k: x.get(k) for k in ("id", "ad", "tema", "link", "tarih")}, "parca": len(x.get("taninmis") or [])}
             for x in st["listeler"]]
-    return 200, {"listeler": ozet, "kullanilan": len(liste.kullanilmis_uriler()), "engelli": st["engelli"]}
+    return 200, {"listeler": ozet, "kullanilan": len(liste.kullanilmis_uriler()), "engelli": st["engelli"],
+                 "sozluSanatcilar": sorted(liste.BILINEN_SOZLU)}             # the page cleans drafts of them
 
 
 def _engelle(g):

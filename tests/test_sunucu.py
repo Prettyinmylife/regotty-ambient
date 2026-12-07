@@ -252,7 +252,9 @@ def test_kayit_engel_ve_tekrar():
         k, v, _ = iste(port, "GET", "/api/ambient/liste/kendi")
         assert v["kendi"][0]["tema"] == "piyano"
         k, v, _ = iste(port, "GET", "/api/ambient/liste/gecmis")
+        sozlu = v.pop("sozluSanatcilar")
         assert k == 200 and v == {"listeler": [], "kullanilan": 0, "engelli": []}
+        assert "drake" in sozlu and sozlu == sorted(sozlu)                           # the page cleans drafts of them
         k, v, _ = iste(port, "POST", "/api/ambient/liste/kaydet", {"ad": "Deep Sleep · Soft Piano", "tema": "uyku",
                                                                    "uris": [u(3), LINK]})       # mine is not counted
         assert k == 200 and v["kullanilan"] == 1 and v["listeler"][0]["parca"] == 1 and v["listeler"][0]["tema"] == "uyku"

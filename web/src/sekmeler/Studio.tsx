@@ -72,7 +72,9 @@ function taslakOku(t: string): Durum {
 const digerTaslaklar = (t: string) => TEMA_SIRA.filter((x) => x !== t)
   .flatMap((x) => (yerel<Partial<Durum> | null>(taslakAnahtar(x), null)?.taninmis ?? []).map((p) => p.uri));
 const SOZLU_RX = /\b(feat\.?|ft\.|featuring)\s|\(with\s|\blyrics?\b|\bsped\s*up\b|\bslowed\b|\bcommentary\b|\binterview\b/i;
-const sozluMu = (p: SParca) => !!p.explicit || SOZLU_RX.test(p.ad ?? '');
+/** most likely sung: explicit, "feat." / "slowed" ... in the name, or by a well-known singer or rapper */
+const sozluMu = (p: SParca, bilinen?: Set<string>) => !!p.explicit || SOZLU_RX.test(p.ad ?? '')
+  || (!!bilinen && (p.sanatcilar ?? []).some((a) => bilinen.has(a.trim().toLowerCase())));
 const HAVUZ_LISTE = 10, HAVUZ_PARCA = 1000;
 const sayiKisa = new Intl.NumberFormat('tr-TR', { notation: 'compact', maximumFractionDigits: 1 });
 
@@ -258,7 +260,22 @@ function Taslak({ tema, onOzet }: { tema: string; onOzet: (t: string, n: number)
     setD((x) => ({ ...x, taninmis: x.taninmis.filter((p) => !var_(p)), sira: x.sira ? x.sira.filter((p) => p.tur === 'kendi' || !var_(p)) : x.sira }));
     bildir(`${sanatci} engellendi${n ? `, ${n} şarkısı çıkarıldı` : ''}; otomatik doldurma onu bir daha seçmez`, 'iyi');
   };
-  const sozluler = useMemo(() => d.taninmis.filter(sozluMu), [d.taninmis]);
+  const bilinenSozlu = useMemo(() => new Set((gecmis?.sozluSanatcilar ?? []).map((a) => a.toLowerCase())), [gecmis?.sozluSanatcilar]);
+  const sozluler = useMemo(() => d.taninmis.filter((p) => sozluMu(p, bilinenSozlu)), [d.taninmis, bilinenSozlu]);
+  // once the lists are in: the draft loses its sung tracks and the blocked artists' (a draft from before the filters)
+  const temizlendi = useRef(false);
+  useEffect(() => {
+    if (!gecmis || temizlendi.current) return;
+    temizlendi.current = true;
+    const engelli = new Set(gecmis.engelli.map((a) => a.trim().toLocaleLowerCase('tr')));
+    const at = d.taninmis.filter((p) => sozluMu(p, bilinenSozlu)
+      || (p.sanatcilar ?? []).some((a) => engelli.has(a.trim().toLocaleLowerCase('tr'))));
+    if (!at.length) return;
+    const uri = new Set(at.map((p) => p.uri));
+    setD((x) => ({ ...x, taninmis: x.taninmis.filter((p) => !uri.has(p.uri)), sira: x.sira ? x.sira.filter((p) => !uri.has(p.uri)) : x.sira }));
+    const adlar = [...new Set(at.flatMap((p) => p.sanatcilar ?? []))];
+    bildir(`${TEMA_AD[tema]} taslağından ${at.length} sözlü şarkı çıkarıldı: ${adlar.slice(0, 4).join(', ')}${adlar.length > 4 ? '…' : ''}`, 'iyi');
+  }, [gecmis, bilinenSozlu]);                                                     // eslint-disable-line react-hooks/exhaustive-deps
   const sozluleriCikar = () => {
     const at = new Set(sozluler.map((p) => p.uri));
     setD((x) => ({ ...x, taninmis: x.taninmis.filter((p) => !at.has(p.uri)), sira: x.sira ? x.sira.filter((p) => !at.has(p.uri)) : x.sira }));
@@ -514,7 +531,7 @@ function Taslak({ tema, onOzet }: { tema: string; onOzet: (t: string, n: number)
             {kendiAktif.length
               ? `${d.uzunluk} şarkılık liste: ${kendiAktif.length} kendi parçan ve ${hedefSayi} tanınmış şarkı.`
               : `Bu türde seçili kendi parçan yok: ${hedefSayi} şarkılık bir taban kurulur, parçaların eklenince aralarına yerleşir.`}
-            {' '}Yalnızca sözsüz şarkılar: tür filtreli arama, sözlü görünenler (explicit, feat., slowed) ve engellediğin sanatçılar alınmaz.
+            {' '}Yalnızca sözsüz şarkılar: tür filtreli arama, sözlü görünenler (explicit, feat., slowed, tanınmış şarkıcı ve rapçiler) ve engellediğin sanatçılar alınmaz.
             {' '}Süre hedefi ({saatYaz(d.hedefSure)}) için önce yeterince uzun şarkılar seçilir.
             {!adet && (sureEksikDk > 0
               ? ' Liste dolu ama süre hedefin altında: uzunluğu artır ya da "Eklediklerimi koru"yu kapatıp yeniden doldur.'
@@ -729,7 +746,7 @@ function Taslak({ tema, onOzet }: { tema: string; onOzet: (t: string, n: number)
                       <div className="text-[13px] truncate">{p.ad ?? p.uri}</div>
                       <div className="text-[11px] cok-soluk truncate">{sanatciYaz(p)}</div>
                     </div>
-                    {sozluMu(p) && <span className="rozet !text-[10px] shrink-0 !text-[var(--uyari)]" title="Explicit ya da adında feat. / slowed var: büyük ihtimalle sözlü">sözlü?</span>}
+                    {sozluMu(p, bilinenSozlu) && <span className="rozet !text-[10px] shrink-0 !text-[var(--uyari)]" title="Explicit, adında feat. / slowed var ya da tanınmış bir şarkıcı / rapçi: büyük ihtimalle sözlü">sözlü?</span>}
                     {p.kac && p.kac > 1 ? <span className="rozet !text-[10px] shrink-0" title="Kaç popüler listede geçiyor">{p.kac} listede</span> : null}
                     {(p.sanatcilar?.length ?? 0) > 0 && (
                       <button className="dugme dugme-hayalet dugme-kucuk dugme-ikon" title={`${p.sanatcilar![0]}: engelle (bir daha seçilmez)`}

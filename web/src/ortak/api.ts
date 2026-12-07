@@ -41,6 +41,7 @@ export interface SParca {
 export interface Gecmis {
   listeler: { id: string; ad: string; tema: string; link: string | null; tarih: string; parca: number }[];
   kullanilan: number; engelli: string[];
+  sozluSanatcilar?: string[];                     // well-known singers and rappers (lower case): their tracks are sung
 }
 
 /** a popular playlist found for the auto fill (its tracks are not readable by apps: you copy them in Spotify) */

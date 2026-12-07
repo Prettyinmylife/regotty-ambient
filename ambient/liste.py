@@ -457,10 +457,47 @@ def liste_uygun(ad):
     return not LISTE_SOZLU.search(str(ad or ""))
 
 
+# well-known singers and rappers: everything of theirs is sung. Spotify gives apps no genres any more, so this list
+# stands in for "pop / hip-hop / R&B" -- a sleep playlist pasted into the pool can carry them (Drake came in that way)
+BILINEN_SOZLU = frozenset(a.casefold() for a in (
+    # hip-hop
+    "Drake", "2 Chainz", "Young Thug", "Skepta", "Mac Miller", "Future", "21 Savage", "Travis Scott", "Kendrick Lamar",
+    "J. Cole", "Kanye West", "Ye", "Eminem", "JAY-Z", "Lil Wayne", "Nicki Minaj", "Cardi B", "Megan Thee Stallion",
+    "Post Malone", "Lil Baby", "Lil Durk", "Lil Uzi Vert", "Playboi Carti", "Gunna", "DaBaby", "Roddy Ricch",
+    "Juice WRLD", "XXXTENTACION", "Lil Nas X", "Polo G", "Pop Smoke", "Metro Boomin", "A$AP Rocky",
+    "Tyler, The Creator", "Childish Gambino", "Kid Cudi", "Big Sean", "Meek Mill", "Rick Ross", "Wiz Khalifa",
+    "Snoop Dogg", "50 Cent", "Dr. Dre", "2Pac", "The Notorious B.I.G.", "Nas", "Stormzy", "Dave", "Central Cee",
+    "Jack Harlow", "NF", "Logic", "Lil Peep", "Trippie Redd", "Don Toliver", "Quavo", "Offset", "Migos", "Tyga",
+    "French Montana", "Swae Lee", "Rae Sremmurd", "Kodak Black", "NBA YoungBoy", "YoungBoy Never Broke Again",
+    # R&B and pop
+    "The Weeknd", "Doja Cat", "SZA", "Rihanna", "Beyoncé", "Chris Brown", "Usher", "Bruno Mars", "Frank Ocean",
+    "Daniel Caesar", "H.E.R.", "Summer Walker", "Jhené Aiko", "Bryson Tiller", "Khalid", "6LACK", "PARTYNEXTDOOR",
+    "Giveon", "Brent Faiyaz", "Steve Lacy", "Miguel", "The Kid LAROI", "Taylor Swift", "Ed Sheeran", "Justin Bieber",
+    "Ariana Grande", "Billie Eilish", "Olivia Rodrigo", "Dua Lipa", "Harry Styles", "Selena Gomez", "Shawn Mendes",
+    "Camila Cabello", "Charlie Puth", "Sabrina Carpenter", "Chappell Roan", "Benson Boone", "Tate McRae", "Lady Gaga",
+    "Katy Perry", "Miley Cyrus", "Adele", "Sam Smith", "Lewis Capaldi", "Lana Del Rey", "Halsey", "Sia",
+    "Ellie Goulding", "Lorde", "Lizzo", "Joji", "Lauv", "keshi", "NIKI", "d4vd", "Gracie Abrams", "Conan Gray",
+    "Jeremy Zucker", "Rex Orange County", "Clairo", "beabadoobee", "Cigarettes After Sex", "Mac DeMarco", "Cavetown",
+    "Phoebe Bridgers", "Bon Iver", "Hozier", "Vance Joy", "James Arthur", "Dean Lewis", "Tom Odell", "Birdy",
+    "Labrinth", "Zach Bryan", "Noah Kahan", "Coldplay", "Imagine Dragons", "Maroon 5", "OneRepublic",
+    "Arctic Monkeys", "The 1975", "Glass Animals", "Twenty One Pilots", "Linkin Park", "BTS", "BLACKPINK", "Jung Kook",
+    # Latin
+    "Bad Bunny", "J Balvin", "KAROL G", "Rauw Alejandro", "Peso Pluma", "Feid", "Ozuna", "Anuel AA", "Daddy Yankee",
+    "Shakira", "Myke Towers", "ROSALÍA",
+    # Turkish
+    "Tarkan", "Sezen Aksu", "Ezhel", "Mabel Matiz", "Sertab Erener", "Ceza", "Sagopa Kajmer", "Ben Fero", "Murda",
+    "Semicenk", "Melike Şahin", "Zeynep Bastık", "Edis", "Hadise", "Aleyna Tilki", "Simge", "Gökhan Türkmen",
+    "Cem Adrian", "Emre Aydın", "Hande Yener", "Teoman", "Model", "Duman", "maNga", "Müslüm Gürses",
+    "Yüzyüzeyken Konuşuruz", "Dolu Kadehi Ters Tut", "Can Bonomo", "Mustafa Sandal", "Kenan Doğulu",
+))
+
+
 def sozlu_mu(p):
-    """a track that is most likely sung: marked explicit, or "feat." / "ft." / "(with" / "lyrics" / sped up / slowed
-    in its name. Spotify gives apps no genres or "instrumentalness" any more, so this is a guess"""
-    return bool(p.get("explicit")) or bool(_SOZLU_AD.search(str(p.get("ad") or "")))
+    """a track that is most likely sung: marked explicit, "feat." / "ft." / "(with" / "lyrics" / sped up / slowed in its
+    name, or by a well-known singer or rapper (BILINEN_SOZLU). Spotify gives apps no genres or "instrumentalness" any
+    more, so this is a guess"""
+    return (bool(p.get("explicit")) or bool(_SOZLU_AD.search(str(p.get("ad") or "")))
+            or bool(_sanatcilar(p) & BILINEN_SOZLU))
 
 
 _TARZ_TEMA = (("gürültü", "gurultu"), ("uyku", "uyku"), ("gece arpı", "uyku"), ("piyano", "piyano"),
