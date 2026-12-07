@@ -29,7 +29,7 @@ Playlist Studio (liste.py, spotify.py; sandwich, names and cover work without Sp
                                       ones last) and the artists you blocked
   POST /api/ambient/liste/engelle     {sanatci, kaldir} -> the auto fill never picks that artist (or does again)
   POST /api/ambient/liste/kaydet      {ad, tema, uris} -> a playlist you made by hand from the copied list, remembered
-  GET  /api/ambient/liste/kapak       ?ad=&tohum=&yazi=&stil=ikon|manzara&tema= -> the cover (640x640 JPEG)
+  GET  /api/ambient/liste/kapak       ?ad=&tohum=&yazi=&stil=film|ikon|manzara&tema= -> the cover (640x640 JPEG)
   GET  /api/ambient/yayin             each piece's release state (<output>/_yayin.json) and this week's uploads
   POST /api/ambient/yayin             {no, durum?, spotify?} -> a state set / a Spotify link pasted
 Jobs are kept in .gecici/isler/isler.json; a job's stage is the last line of its log.
@@ -505,7 +505,7 @@ def _kapak(ad, tohum, yazi, stil=None, tema=None):
     except (TypeError, ValueError):
         tohum = None
     stil = stil if stil in liste.KAPAK_STILLERI else "manzara"
-    tema = tema if stil == "ikon" and tema in liste.TEMALAR else None
+    tema = tema if stil in ("film", "ikon") and tema in liste.TEMALAR else None
     anahtar = (str(ad)[:liste.AD_SINIR], tohum, bool(yazi), stil, tema)
     with _kilit:
         if anahtar in _kapaklar:

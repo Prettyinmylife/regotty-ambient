@@ -855,15 +855,20 @@ def aciklama_uret(tema="uyku", tohum=None, parca_sayisi=None, sure_dk=None, sana
 
 
 # ---- the cover -----------------------------------------------------------------------------------------------------
-KAPAK_STILLERI = ("ikon", "manzara")
+KAPAK_STILLERI = ("film", "ikon", "manzara")
 
 
 def kapak_jpeg(ad="", tohum=None, yazi=False, n=640, stil="manzara", tema=None):
-    """the playlist's cover, as a JPEG whose base64 fits Spotify's 256 KB -> (bytes, info). Two styles, both drawn
-    here: "manzara", kapak.ciz_liste_kapagi (a painted landscape; the name only if asked), and "ikon",
-    ikon_kapak.ciz_ikonlu_kapak (a gradient in the type's colours, one big glyph for the type, the name low)"""
+    """the playlist's cover, as a JPEG whose base64 fits Spotify's 256 KB -> (bytes, info). Three styles, all drawn
+    here: "film", film_kapak.ciz_film_kapak (a dreamlike photograph that was never taken: a lake at the blue hour, an
+    alien sky or the sea, often a glowing figure, film grain; the name in fine type), "ikon",
+    ikon_kapak.ciz_ikonlu_kapak (a gradient in the type's colours, one big glyph for the type, the name low), and
+    "manzara", kapak.ciz_liste_kapagi (a painted landscape; the name only if asked)"""
     tohum = tohum_al(tohum, [{"uri": f"kapak:{ad}"}])
-    if stil == "ikon":
+    if stil == "film":
+        import film_kapak
+        img, info = film_kapak.ciz_film_kapak(ad, tema if tema in TEMALAR else "ambient", tohum, n=n, yazi=yazi)
+    elif stil == "ikon":
         import ikon_kapak
         img, info = ikon_kapak.ciz_ikonlu_kapak(ad, tema if tema in TEMALAR else "ambient", tohum, n=n, yazi=yazi)
     else:

@@ -113,6 +113,8 @@ def test_sandwich_isim_kapak():
         assert k == 200 and h["Content-Type"] == "image/jpeg" and ikon[:3] == b"\xff\xd8\xff" and ikon != veri
         k, baska, _ = iste(port, "GET", "/api/ambient/liste/kapak?ad=Deep%20Sleep&tohum=5&yazi=1&stil=ikon&tema=gurultu")
         assert k == 200 and baska != ikon                                             # the type's glyph and colours
+        k, film, h = iste(port, "GET", "/api/ambient/liste/kapak?ad=Deep%20Sleep&tohum=5&yazi=1&stil=film&tema=uyku")
+        assert k == 200 and h["Content-Type"] == "image/jpeg" and film[:3] == b"\xff\xd8\xff" and film not in (veri, ikon)
         k, bilinmez, _ = iste(port, "GET", "/api/ambient/liste/kapak?ad=Deep%20Sleep&tohum=5&yazi=1&stil=garip")
         assert k == 200 and bilinmez == veri                                          # an unknown style: the landscape
 

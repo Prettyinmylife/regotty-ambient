@@ -195,8 +195,10 @@ var:
 - Senin parçaların ve sanatçı adların, zaten eklenmiş parçalar ve aynı kaydın başka sürümleri alınmaz; 1 dakikadan kısa
   parça yok.
 - **Sözlü görünen parça alınmaz:** Spotify'da "explicit" işaretli olanlar ve adında `feat.`, `ft.`, `(with …)`, `lyrics`,
-  `slowed`, `sped up`, `commentary`, `interview` geçenler. Spotify artık tür ya da "enstrümantal mı" bilgisi vermediği için
-  bu bir tahmindir. Kaçan olursa listede **sözlü?** işareti, **sözlü görüneni çıkar** düğmesi ve satırdaki **engelle**
+  `slowed`, `sped up`, `commentary`, `interview` geçenler. Bir de tanınmış şarkıcı ve rapçiler listesi var (Drake,
+  The Weeknd, Taylor Swift … ve bazı Türkçe pop / rap adları); popüler bir uyku listesinden havuza gelen sözlü
+  şarkıları o yakalar. Her tür taslağı açılırken bunlardan ve engellediğin sanatçılardan temizlenir. Spotify artık tür
+  ya da "enstrümantal mı" bilgisi vermediği için bu bir tahmindir. Kaçan olursa listede **sözlü?** işareti, **sözlü görüneni çıkar** düğmesi ve satırdaki **engelle**
   düğmesi var. Engellenen sanatçı bir daha hiçbir türde alınmaz; engel Studio'dan kaldırılabilir.
 - **Listeler arasında tekrar yok:** Spotify'a gönderdiğin (ya da URI listesini kopyaladığın) listelerin tanınmış
   parçaları ve öteki türlerin taslakları önce atlanır. Yeni parça kalmayınca eski parçalar yeniden kullanılır ve Studio
@@ -221,8 +223,21 @@ Kurulan listelerin kaydı ve engellenen sanatçılar `cikti/_studio.json` içind
 - Ad ve açıklama önerileri betimleyicidir (ör. "Slow Night · Slow Strings"). Platform ve marka adları, Spotify'ın kendi
   liste adları, "official" / "resmi", başka sanatçı adları, "#1", "100%", "proven", "cure" gibi iddialar engellenir.
   Ad en çok 80, açıklama en çok 300 karakter.
-- Kapak 640×640 JPEG'dir, yerelde çizilir (dış görsel, ikon seti ya da yapay zekâ yok) ve 256 KB'ı aşmaz. İki stil var:
-  - **İkonlu** (varsayılan): türün renklerinde bir renk geçişi ve ortada büyük beyaz bir ikon. Uyku için ay ve
+- Kapak 640×640 JPEG'dir, yerelde çizilir (dış görsel, ikon seti ya da yapay zekâ yok) ve 256 KB'ı aşmaz. Üç stil var:
+  - **Rüya** (varsayılan): hiç çekilmemiş, rüya gibi bir film fotoğrafı. Sahne üç türden biri olur: mavi saatte
+    tepeler arasında bir göl, halkalı bir gezegenin ve küçük bir ayın asılı durduğu yabancı bir gökyüzü, ya da ay
+    altında açık deniz. Çoğu zaman arkadan görülen, aşırı pozlanmış bir baskı gibi beyaz parlayan bir insan figürü
+    olur; ışık başın tam arkasında hale olur ya da yana kayar. Üstüne filmin ve eski bir lensin izleri eklenir:
+    - kenarlara doğru zoom izi, yana sürüklenmiş su;
+    - yumuşak odak, parlama ve halation;
+    - soğuk ton, kaldırılmış siyahlar, hafif renk saçağı, vinyet;
+    - bazen ışık sızıntısı;
+    - film greni, toz, kıl ve çizik.
+
+    Ad ince bir yazıyla yazılır: italik serif (Windows'ta Sitka Banner) ya da geniş aralıklı ince sans (Segoe UI
+    Light). Yazı 4 kat büyük çizilip küçültülür; altındaki gökyüzü açıksa koyu mürekkep kullanılır. Bu yazı tipleri
+    yoksa Georgia / DejaVu gibi en yakını kullanılır.
+  - **İkonlu:** türün renklerinde bir renk geçişi ve ortada büyük beyaz bir ikon. Uyku için ay ve
     yıldızlar, yağmur için bulut ve damlalar, beyaz gürültü için ses dalgası, sakin piyano için tuşlar, meditasyon için
     lotus, odak için kulaklık, ambient için dalgalar. Altta listenin adı kalın yazıyla durur; ikonlar Pillow ile çizilen
     basit geometridir.
@@ -259,7 +274,7 @@ Ortam değişkenleriyle ya da depo kökünde bir `ayarlar.json` ile değiştiril
 | `ambient/uretici.py` | Her tarzın enstrümanları, bus efektleri, salon / uzay / eko mekânları, 14 sakin referans parçanın ortalama dengesine EQ eşleme, mastering (tarza göre −15…−18 LUFS, −1 dBTP) |
 | `ambient/eklenti.py` | VST3 yükleyici; bulunamayan her eklentinin yerine aynı parametreleri okuyan açık DSP eşdeğeri |
 | `ambient/ai_izi.py` | Decoder tarağı testi (Afchar ve ark., "A Fourier Explanation of AI-music Artifacts", ISMIR 2025): z ≥ 1, tepe ≥ 5 dB ve ızgara kapsaması ≥ 0.6 ise şüphe |
-| `ambient/yayin/` | Yayın paketi ve kapak çizimi (dış görsel kullanılmaz); `ikon_kapak.py` Playlist Studio'nun ikonlu kapağı |
+| `ambient/yayin/` | Yayın paketi ve kapak çizimi (dış görsel kullanılmaz); `film_kapak.py` ve `ikon_kapak.py` Playlist Studio'nun rüya ve ikonlu kapakları |
 | `ambient/liste.py` | Playlist Studio'nun Spotify'sız kısmı: sandviç sıralama ve denetimi, ad / açıklama denetimi, liste kapağı, yayın durumları |
 | `ambient/spotify.py` | Spotify Web API istemcisi: PKCE girişi, anahtar yenileme, 429'da bekleme, liste kurma, 100'erli parça ekleme, kapak yükleme, otomatik doldurma için arama ve popüler listeler |
 | `ambient/sunucu.py` + `web/` | Arayüz: sekmeli React sayfası (`web/dist` derlenmiş hâliyle depoda) ve onu sunan küçük Python sunucusu |
@@ -286,12 +301,12 @@ Ortam değişkenleriyle ya da depo kökünde bir `ayarlar.json` ile değiştiril
 python tests/hepsi.py     # bütün testler; pytest, ses kaydı ya da Spotify hesabı gerekmez
 ```
 
-Son çalıştırma: **59 test geçti, 0 kaldı.**
+Son çalıştırma: **60 test geçti, 0 kaldı.**
 
 | Dosya | Test | Neyi doğrular |
 |---|---|---|
 | `tests/test_desenler.py` | 6 | Yeni melodi yazıcıları, notalar düzeyinde: aynı tohum aynı parça, nota aralığı, akor uyumu, sakinlik, çeşitlilik, faz kayması, Euclid deseni |
-| `tests/test_liste.py` | 24 | Sandviç kuralları 400 rastgele durumda (baş / son koruması, en az aralık, aynı sanatçı yok, tekrar yok, oran), kilitler, eşit aralık, aynı tohum aynı sıra, liste uzunluğu ve kesme sırası, yasak kelimeler, kapak boyutu, ikonlu kapak (her türe ayrı ikon, aynı tohum aynı kapak), yayın durumları; otomatik doldurma: hedef sayı, havuz sıralaması, seçim kuralları, tema tahmini, sözlü parça ve liste adı süzgeci, engelli sanatçı, kullanılmış parçanın sona kalması, süre hedefi (önce uzun parçalar) ve kuralların sırayla gevşemesi, Studio kaydı |
+| `tests/test_liste.py` | 25 | Sandviç kuralları 400 rastgele durumda (baş / son koruması, en az aralık, aynı sanatçı yok, tekrar yok, oran), kilitler, eşit aralık, aynı tohum aynı sıra, liste uzunluğu ve kesme sırası, yasak kelimeler, kapak boyutu, ikonlu ve rüya kapakları (her türe ayrı ikon, her sahne ve figür, aynı tohum aynı kapak), yayın durumları; otomatik doldurma: hedef sayı, havuz sıralaması, seçim kuralları, tema tahmini, sözlü parça ve liste adı süzgeci, engelli sanatçı, kullanılmış parçanın sona kalması, süre hedefi (önce uzun parçalar) ve kuralların sırayla gevşemesi, Studio kaydı |
 | `tests/test_spotify.py` | 20 | `requests` taklit edilir, gerçek Spotify'a gidilmez: PKCE (RFC 7636 örneği), giriş, anahtar yenileme, 401'de bir kez yenileyip yeniden deneme, 429'da `Retry-After` kadar bekleme, 403 mesajı, 100'erli ekleme, kapak yükleme, popüler liste arama (sözlü adlı listeler gizlenir), aramadan ve havuzdan doldurma, paralel bakış ve 429, sözlü ve kullanılmış parçaların atlanması, 5xx'te yalnızca okumanın yeniden denenmesi |
 | `tests/test_sunucu.py` | 9 | Arayüz sunucusu geçici klasörlerde, gerçek HTTP ile: uç noktalar, Spotify yönlendirmeleri, liste kurma, yayın durumları, otomatik doldurma (429'da ve 5xx'te bulunanlar korunur, süre hedefi), liste uzunluğu, kurulan listelerin kaydı, sanatçı engeli ve tekrarın sona kalması |
 

@@ -303,8 +303,12 @@ def _yaz(d, xy, s, f, iz):
 def ciz_manzara(baslik, sanatci, tohum=None, ruya=False, n=3000, palet=None, sahne=None, metin=True):
     h = int(hashlib.sha256(f"{baslik}|{sanatci}|manzara".encode()).hexdigest()[:8], 16)
     rng = np.random.default_rng(h if tohum is None else tohum)
-    ad = palet or list(MANZARA_PALETLER)[int(rng.integers(len(MANZARA_PALETLER)))]
-    zen, ort, ufk, isil, isik, pus, yakin, txt, gece = MANZARA_PALETLER[ad]
+    if isinstance(palet, (tuple, list)):                                         # a palette of its own (film covers)
+        ad, deger = "ozel", tuple(palet)
+    else:
+        ad = palet or list(MANZARA_PALETLER)[int(rng.integers(len(MANZARA_PALETLER)))]
+        deger = MANZARA_PALETLER[ad]
+    zen, ort, ufk, isil, isik, pus, yakin, txt, gece = deger
     zen, ort, ufk, isil, isik, pus, yakin = map(_hx, (zen, ort, ufk, isil, isik, pus, yakin))
     sahne = sahne or ["dag", "dag", "gol", "orman"][int(rng.integers(4))]
     yy, xx = np.mgrid[0:n, 0:n].astype(np.float32)

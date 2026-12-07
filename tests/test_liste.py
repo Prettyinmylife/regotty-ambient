@@ -238,6 +238,26 @@ def test_ikonlu_kapak():
     assert liste.kapak_jpeg("X", 1, stil="ikon")[0] != liste.kapak_jpeg("X", 1)[0]      # the landscape stays default
 
 
+def test_film_kapak():
+    from PIL import Image
+    import io
+    import numpy as np
+    import film_kapak
+    veri, info = liste.kapak_jpeg("Slow Night · Soft Piano", 31, yazi=True, stil="film", tema="uyku")
+    assert veri[:3] == b"\xff\xd8\xff" and len(base64.b64encode(veri)) <= 256 * 1024
+    assert Image.open(io.BytesIO(veri)).size == (640, 640) and info["stil"] == "film" and info["tema"] == "uyku"
+    assert info["sahne"] in film_kapak.SAHNE_CIZ and info["ozne"] in film_kapak.OZNELER and info["duzen"]
+    assert veri == liste.kapak_jpeg("Slow Night · Soft Piano", 31, yazi=True, stil="film", tema="uyku")[0]  # same seed
+    img, info = film_kapak.ciz_film_kapak("Deep Work", "odak", 32, n=320, yazi=False)          # smaller, no words
+    assert img.size == (320, 320) and info["duzen"] is None and info["sahne"] in film_kapak.SAHNELER["odak"]
+    for sahne in film_kapak.SAHNE_CIZ:                                                  # each scene, each figure
+        a, ufuk, isik = film_kapak.SAHNE_CIZ[sahne](160, np.random.default_rng(3), "mavi", "yakin")
+        assert a.shape == (160, 160, 3) and 0 < ufuk < 160
+        for ozne in ("yakin", "uzak"):
+            m = film_kapak._figur(160, np.random.default_rng(4), ozne, ufuk, isik)
+            assert m.shape == (160, 160) and 0.002 < m.mean() < 0.35, (sahne, ozne)
+
+
 def test_yayin_durumu():
     with tempfile.TemporaryDirectory() as d, mock.patch.object(liste.ayarlar, "CIKTI", Path(d)), \
             mock.patch.object(liste.ayarlar, "PAKET", Path(d) / "paket"):
