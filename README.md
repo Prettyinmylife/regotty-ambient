@@ -3,14 +3,18 @@
 Vokalsiz, sakin ambient parçalar üreten bir araç. Parçalar müzik teorisi kurallarıyla bestelenir, **gerçek enstrüman
 kayıtlarıyla** (piyano, yaylılar, arp, çanlar, kalimba…) nota nota çalınır ve bir prodüktörün yaptığı gibi mikslenip
 masterlanır. **Zincirin hiçbir aşamasında yapay zekâ (sinir ağı) modeli yoktur.** Aynı tarif (tarz, süre, tohum, ton)
-her zaman aynı parçayı verir.
+her zaman aynı parçayı verir (gerçek eklentilerin bıraktığı çok küçük fark için bkz.
+[Testler ve doğrulama](#testler-ve-doğrulama)).
 
-- 15 tarz, 1–60 dakika (12 dakikadan uzun parçalar bölümlere ayrılır)
+- 17 tarz, 1–60 dakika (12 dakikadan uzun parçalar bölümlere ayrılır). Beşi yeni: dört uyku tarzı ve müziksiz
+  "Sadece Gürültü / Doğa"
 - İsteğe bağlı doğa / gürültü katmanı: okyanus, yağmur, rüzgâr, beyaz, pembe, kahverengi gürültü, fan (hepsi sentezlenmiş)
 - Her parça: WAV (44.1 kHz / 24 bit), MP3 (320 kbps) ve tarif dosyası (JSON)
 - AI izi kontrolü: AI müzik dedektörlerinin aradığı "decoder tarağı" testi
 - Yayın paketi: FLAC, MP3, 3000×3000 özgün kapak ve RouteNote formu alan alan; hiçbir yere göndermez
-- Tarayıcı arayüzü (Ambient Atölye) ve komut satırı
+- **Playlist Studio:** kendi Spotify hesabında, tanınmış parçaların arasına yayındaki kendi parçalarını kurallarla
+  yerleştiren ("sandviç") listeler kurar. Giriş PKCE ile; depoda ve ayarlarda hiçbir sır yok
+- Tarayıcı arayüzü (altı sekme: Panel, Atölye, Kütüphane, Playlist Studio, Yayın, Ayarlar) ve komut satırı
 
 ## Tarzlar
 
@@ -78,16 +82,21 @@ cd regotty-ambient
 
 ### Arayüz (Ambient Atölye)
 
-Windows'ta **`baslat.bat`**, macOS/Linux'ta `./baslat.sh`. Tarayıcıda http://localhost:8765 açılır.
+Windows'ta **`baslat.bat`**, macOS/Linux'ta `./baslat.sh`. Tarayıcıda http://127.0.0.1:8765 açılır. Spotify girişi
+`localhost` adresini kabul etmediği için sayfayı bu adresle kullan.
 
-1. Tarz, süre, ton ve doğa sesi seç, istersen bir başlık yaz, **Üret**'e bas.
-2. İlerleme beş adımda görünür: Beste → Çalma → Miks → Master → Kontrol. Bir parça kabaca kendi süresi kadar sürede
-   hazırlanır; eklentisiz daha hızlıdır. Sayfayı kapatabilirsin, iş arkada sürer.
-3. Listede her parça için şunlar var:
-   - **Dinle**, **WAV** / **MP3** indir,
-   - **Paket**: yayın paketi hazırlar,
-   - **↻**: aynı tarzda yeni bir parça üretir,
-   - **Sil**.
+Altı sekme var; `Alt+1` … `Alt+6` ile de geçilir:
+
+| Sekme | Ne var |
+|---|---|
+| **Panel** | Üretilen, yayında olan ve son 7 günde yüklenen parça sayısı; çalışan iş; sıradaki adım; son parçalar |
+| **Atölye** | Tarz kartları (Uyku · Gürültü · Müzik), süre, ton, doğa ya da gürültü türü, başlık, isteğe bağlı tohum. **Üret**'e basınca beş adım canlı izlenir: Beste → Çalma → Miks → Master → Kontrol |
+| **Kütüphane** | Arama ve filtreler. Her parça için **Dinle**, **WAV** / **MP3**, **Paket** (yayın paketi), **↻** (aynı tarzda yeni parça), **Sil**. Oynatıcı alt çubukta, dalga biçimiyle |
+| **Playlist Studio** | Kendi Spotify hesabında sandviç listesi kurmak; bkz. [Playlist Studio ve Spotify](#playlist-studio-ve-spotify) |
+| **Yayın** | Her parçanın yolu: üretildi → paketlendi → dağıtımcıya yüklendi → yayında. Spotify linkini buraya yapıştırınca parça "yayında" olur ve Playlist Studio'da görünür. Haftalık yükleme sayacı ve spam uyarısı |
+| **Ayarlar** | Spotify Client ID, bağlan / çıkış, sistem durumu (kütüphane, ffmpeg, eklentiler) |
+
+Bir parça kabaca kendi süresi kadar sürede hazırlanır; eklentisiz daha hızlıdır. Sayfayı kapatabilirsin, iş arkada sürer.
 
 Arayüz yalnızca bu bilgisayarda açılır (127.0.0.1). Başka bir port için: `baslat.bat --port 8800`.
 
@@ -119,6 +128,53 @@ python -m ambient durum
   - `ROUTENOTE.txt`: form alan alan, Türkçe açıklamalı,
   - `routenote.json`.
 
+## Playlist Studio ve Spotify
+
+Kendi Spotify hesabında kendi playlistlerini kurar: tanınmış parçaların arasına, Spotify'da yayında olan kendi
+parçalarını belli bir oranla yerleştirir. Listeyi kurup hesabına yazar; başka bir şey yapmaz.
+
+**Kurallar.** Bot, sahte stream, satın alınmış dinleme, başkasının adını / markasını kullanma yok. Yalnızca kendi
+hesabında, kendi playlistlerin. Araç dinleme üretmez, takipçi toplamaz, başka bir hesaba dokunmaz.
+
+### Kurulum (bir kez)
+
+1. https://developer.spotify.com/dashboard → **Create app**.
+2. **Redirect URI** olarak `http://127.0.0.1:8765/spotify/callback` ekle (arayüzü başka portla açıyorsan o portu yaz).
+   API olarak **Web API**'yi seç.
+3. Uygulamanın **Client ID**'sini Ayarlar sekmesine yapıştır (ya da `ayarlar.json`'a `SPOTIFY_CLIENT_ID`). Client
+   secret gerekmez ve istenmez: giriş Authorization Code + PKCE ile yapılır.
+4. **Spotify'a bağlan**. İstenen izinler yalnızca liste kurmak ve kapak yüklemek için: `playlist-modify-public`,
+   `playlist-modify-private`, `ugc-image-upload`.
+
+Giriş anahtarı `.gecici/spotify.json` içinde durur ve git'e girmez. Ayarlar'daki **Çıkış** onu siler.
+
+Spotify uygulaması geliştirici modundayken uygulamanın sahibinin **Premium** hesabı olmalı. Uygulamayı en çok
+**5 kullanıcı** kullanabilir ve Dashboard'da (User Management) eklenmiş olmaları gerekir. Spotify liste kurmayı 403 ile
+reddederse Studio bunu söyler ve **URI listesini kopyala** düğmesini gösterir: sırayı masaüstü uygulamasında yeni bir
+listeye yapıştırabilirsin. Bu düğme bağlanmadan da çalışır.
+
+### Sandviç kuralları
+
+- Kendi parçalarının payı %5–25 arası seçilir (varsayılan %12). Gerçekleşen pay sayaçta görünür.
+- İlk 3 ve son 2 parça tanınmış parçadır. İki kendi parçan arasında en az 5 tanınmış parça olur. Aynı sanatçı arka
+  arkaya gelmez, bir parça iki kez girmez. Bu sayılar Studio'dan değiştirilebilir.
+- Kendi parçaların liste boyunca eşit aralıklı yerleşir, tohumla biraz kayar. **Yeniden karıştır** yeni bir tohum seçer;
+  aynı tohum aynı sırayı verir.
+- Sürükleyip bıraktığın ya da `L` ile kilitlediğin parça yerinde kalır; yeniden karıştırma onun çevresinde yapılır.
+  Klavyeyle `Alt+↑` / `Alt+↓` parçayı taşır.
+- Oran, kurallara sığabilecekten fazla kendi parçası isterse ya da yayında yeterli parçan yoksa Studio bunu açıkça yazar.
+  Kuralı bozan satırlar şeritte işaretlenir.
+
+### Ad, açıklama, kapak
+
+- Ad ve açıklama önerileri betimleyicidir (ör. "Slow Night · Slow Strings"). Platform ve marka adları, Spotify'ın kendi
+  liste adları, "official" / "resmi", başka sanatçı adları, "#1", "100%", "proven", "cure" gibi iddialar engellenir.
+  Ad en çok 80, açıklama en çok 300 karakter.
+- Kapak 640×640 JPEG'dir, kapak çizicisiyle yerelde çizilir (dış görsel yok) ve 256 KB'ı aşmaz. İstersen ad üstüne
+  yazılır.
+
+Parçaların yayın durumu `cikti/_yayin.json` içinde tutulur.
+
 ## Ayarlar
 
 Ortam değişkenleriyle ya da depo kökünde bir `ayarlar.json` ile değiştirilir (`ayarlar.ornek.json`'ı kopyala):
@@ -132,6 +188,7 @@ Ortam değişkenleriyle ya da depo kökünde bir `ayarlar.json` ile değiştiril
 | `AMBIENT_VITAL_PRESET` | Vital preset klasörü | `~/Documents/Vital` |
 | `AMBIENT_FL_DAVUL` | FL Studio davul paketleri | Kuruluysa kendisi bulur |
 | `AMBIENT_EKLENTISIZ` | `1`: hiçbir eklentiyi kullanma, hepsi dahili eşdeğerle | `0` |
+| `SPOTIFY_CLIENT_ID` | Playlist Studio için Spotify uygulamasının Client ID'si (sır değildir; secret istenmez) | boş |
 
 ## Nasıl çalışır
 
@@ -139,12 +196,15 @@ Ortam değişkenleriyle ya da depo kökünde bir `ayarlar.json` ile değiştiril
 |---|---|
 | `ambient/beste.py` | Armoni (modlar, renk tonları, ses yürütme), form (giriş · A · B · A′ · C · kapanış), melodi motifleri, Brian Eno tarzı birbirine denk gelmeyen çan döngüleri |
 | `ambient/enstruman.py` | Salamander Grand Piano (16 dinamik katmanı), VSCO 2 CE ve VCSL örnekleri. Her örneğin perdesi ölçülür; kaydından uzun notalar kaydın kendi sabit kısmından örülerek uzatılır (WSOLA) |
-| `ambient/sentez.py` | Vital pad'leri ya da dalga tablosu pad'leri, Paulstretch hale, okyanus / yağmur / rüzgâr sentezi, şarkı kâseleri, bant wow / flutter |
+| `ambient/desenler.py` | Yeni melodi yazıcıları: ninni, Euclid arpeji, Markov piyano, faz döngüleri. Her nota, gerçekten çalındığı andaki akora oturtulur |
+| `ambient/sentez.py` | Vital pad'leri ya da dalga tablosu pad'leri, Paulstretch hale, okyanus / yağmur / rüzgâr sentezi, beyaz / pembe / kahverengi gürültü ve fan, şarkı kâseleri, bant wow / flutter |
 | `ambient/uretici.py` | Her tarzın enstrümanları, bus efektleri, salon / uzay / eko mekânları, 14 sakin referans parçanın ortalama dengesine EQ eşleme, mastering (tarza göre −15…−18 LUFS, −1 dBTP) |
 | `ambient/eklenti.py` | VST3 yükleyici; bulunamayan her eklentinin yerine aynı parametreleri okuyan açık DSP eşdeğeri |
 | `ambient/ai_izi.py` | Decoder tarağı testi (Afchar ve ark., "A Fourier Explanation of AI-music Artifacts", ISMIR 2025): z ≥ 1, tepe ≥ 5 dB ve ızgara kapsaması ≥ 0.6 ise şüphe |
 | `ambient/yayin/` | Yayın paketi ve kapak çizimi (dış görsel kullanılmaz) |
-| `ambient/sunucu.py` + `web/` | Arayüz: React sayfası (`web/dist` derlenmiş hâliyle depoda) ve onu sunan küçük Python sunucusu |
+| `ambient/liste.py` | Playlist Studio'nun Spotify'sız kısmı: sandviç sıralama ve denetimi, ad / açıklama denetimi, liste kapağı, yayın durumları |
+| `ambient/spotify.py` | Spotify Web API istemcisi: PKCE girişi, anahtar yenileme, 429'da bekleme, liste kurma, 100'erli parça ekleme, kapak yükleme |
+| `ambient/sunucu.py` + `web/` | Arayüz: sekmeli React sayfası (`web/dist` derlenmiş hâliyle depoda) ve onu sunan küçük Python sunucusu |
 
 İkinci görüş kontrolleri isteğe bağlıdır ve ağırdır (PyTorch): `pip install -r requirements-kontrol.txt` ile SONICS
 (Suno/Udio'ya karşı eğitilmiş dedektör) ve Audiobox Aesthetics (kalite puanı) de çalışır.
@@ -152,18 +212,76 @@ Ortam değişkenleriyle ya da depo kökünde bir `ayarlar.json` ile değiştiril
 ## Yayınlarken
 
 - Paket hiçbir yere yüklemez; yüklemeyi sen yaparsın.
-- Yapay zekâ beyanı: üretken AI modeli kullanılmadı (kural tabanlı beste + gerçek kayıtlar). Formdaki "Ses" satırı
-  parçanın gerçekten hangi araçlarla yapıldığını (eklenti ya da dahili eşdeğer) yazar.
-- YouTube Content ID'yi açma. Parçalar CC0 ve kamu malı kayıtlarla çalındığı için uygun değil; gerekçesi formda yazılı.
+- Yapay zekâ beyanı: üretken AI modeli kullanılmadı. Müzikli parçalarda kural tabanlı beste + gerçek kayıtlar,
+  gürültü parçalarında sentezlenmiş gürültü / doğa sesi (açık DSP). Paket hangisinin geçerli olduğunu parçaya göre
+  yazar. Formdaki "Ses" satırı parçanın gerçekten hangi araçlarla yapıldığını (eklenti ya da dahili eşdeğer) yazar.
+- YouTube Content ID'yi açma. Parçalar CC0 ve kamu malı kayıtlarla çalındığı için uygun değil; Content ID gürültü ve
+  doğa sesi kayıtlarını da genelde kabul etmez. Gerekçesi formda yazılı.
 - Mağazalar çok sayıda benzer "uyku/odak" parçasının art arda yüklenmesini spam sayabiliyor. Her yayını farklı tarz,
-  ton ve uzunlukta tut; az ama seçilmiş yayınla.
+  ton ve uzunlukta tut; az ama seçilmiş yayınla. Yayın sekmesi son 7 günde yüklenenleri sayar. Renk eşikleri (3+
+  yükleme ya da 2+ gürültü sarı, 6+ ya da 3+ gürültü kırmızı) bizim önerimiz; Spotify'ın yayımlanmış bir sınırı değil.
+- Gürültü parçaları en az 2 dakika olur: Spotify 2 dakikadan kısa gürültü / doğa sesi kayıtlarına telif ödemiyor.
 
-## Testler
+## Testler ve doğrulama
 
 ```bash
-python tests/test_desenler.py     # yeni melodi yazıcıları: aynı tohum aynı parça, nota aralığı, akor uyumu, sakinlik, çeşitlilik
+python tests/hepsi.py     # bütün testler; pytest, ses kaydı ya da Spotify hesabı gerekmez
 ```
-Ses kayıtları gerekmez; notalar düzeyinde çalışır. Gürültü parçaları için ölçüm: `python -m ambient uret --tarz gurultu --dakika 3 --doga kahve`.
+
+Son çalıştırma: **39 test geçti, 0 kaldı.**
+
+| Dosya | Test | Neyi doğrular |
+|---|---|---|
+| `tests/test_desenler.py` | 6 | Yeni melodi yazıcıları, notalar düzeyinde: aynı tohum aynı parça, nota aralığı, akor uyumu, sakinlik, çeşitlilik, faz kayması, Euclid deseni |
+| `tests/test_liste.py` | 13 | Sandviç kuralları 400 rastgele durumda (baş / son koruması, en az aralık, aynı sanatçı yok, tekrar yok, oran), kilitler, eşit aralık, aynı tohum aynı sıra, yasak kelimeler, kapak boyutu, yayın durumları |
+| `tests/test_spotify.py` | 14 | `requests` taklit edilir, gerçek Spotify'a gidilmez: PKCE (RFC 7636 örneği), giriş, anahtar yenileme, 401'de bir kez yenileyip yeniden deneme, 429'da `Retry-After` kadar bekleme, 403 mesajı, 100'erli ekleme, kapak yükleme |
+| `tests/test_sunucu.py` | 6 | Arayüz sunucusu geçici klasörlerde, gerçek HTTP ile: uç noktalar, Spotify yönlendirmeleri, liste kurma, yayın durumları |
+
+Testlerin dışında elle ölçülüp doğrulananlar:
+
+- **Mevcut 12 tarz değişmedi.** Bu güncellemeden önce ve sonra beste, enstrüman paleti ve seviyelerin parmak izi aynı
+  (375 anahtar). Eklentisiz çıktı bit bit aynı. `ambient/data/` ölçüm dosyalarına dokunulmadı.
+- **Akor uyumu testi gerçekten yakalıyor:** `beste.uydur` bilerek bozulunca `test_desenler` kalıyor.
+- **Yayın paketi:** müziksiz gürültü paketinde ve karışık pakette AI beyanı parçaya uygun; yayın kapakları eski kodla
+  bayt bayt aynı.
+- **Arayüz:** altı sekme, 1440×900 ve 390×844 ekranda, dolu ve boş durumda: sayfa taşması yok, axe-core (WCAG 2 A/AA)
+  ihlali yok. `npx tsc --noEmit` temiz.
+- **Yeni parçaların ölçümü** (bu makinede, gerçek eklentilerle, 3'er dakika):
+
+| Parça | Tarz | Ses yüksekliği | Gerçek tepe | Audiobox PQ / CE |
+|---|---|---|---|---|
+| Drift | Uyku · Ninni | −18.0 LUFS | −1.03 dBTP | 7.55 / 6.60 |
+| Warm Dream | Uyku · Faz Döngüleri | −18.0 LUFS | −1.02 dBTP | 7.83 / 6.62 |
+| Nightfall | Gece Arpı (Euclid) | −16.99 LUFS | −1.03 dBTP | 7.92 / 7.22 |
+| Lantern at Bedtime | Akan Piyano (Markov) | −16.5 LUFS | −1.03 dBTP | 7.91 / 7.11 |
+| Steady Brown Noise for Relaxation | Gürültü · kahverengi | −20.05 LUFS | −6.53 dBTP | 4.78 / 2.99 |
+| Steady Fan Sound | Gürültü · fan | −20.03 LUFS | −7.75 dBTP | 5.10 / 3.51 |
+| Soft Ocean Waves | Gürültü · okyanus | −20.05 LUFS | −4.52 dBTP | 6.43 / 4.06 |
+
+Yedisinde de AI izi kontrolü temiz. Gürültülerde 3 saniyelik pencerelerle ses yüksekliği (giriş / çıkış hariç):
+kahverengi −20.9…−19.1 LUFS (sapma 0.46), fan sapma 0.62, okyanus sapma 1.34 (dalgalar yüzünden; crest faktörü
+17.8 dB'e çıkıyor). 13 dakikalık pembe gürültü üç parça hâlinde üretilir: eklerin çevresinde 1 saniyelik ses
+yüksekliği −19.5…−21.5 LUFS arasında, çukur yok. Karşılaştırma için eski tarzlarda 1 dakikalık örnek: Sakin Piyano
+7.68 / 6.67, Derin Uyku 7.36 / 5.84.
+
+Audiobox Aesthetics (PQ: üretim kalitesi, CE: içerikten alınan keyif) müzik ve konuşmayla eğitilmiş bir model; gürültü
+parçalarındaki düşük puan bir kalite hükmü değildir. Bu tablo ölçümdür, "iyi ses" iddiası değildir.
+
+**Yalnızca kulakla doğrulanabilecekler.** Bunlar henüz dinlenerek onaylanmadı:
+
+- Dört yeni uyku tarzının gerçekten sakin, hoş ve uykuya uygun olup olmadığı: ninnide soru-cevap hissi, faz
+  döngülerinde seslerin kayıp yeniden buluşmasının duyulması, Euclid arpejinin akıcılığı, Markov piyanonun gezinirken
+  dağılmaması.
+- Gürültülerin rengi; ıslık, vızıltı ya da fark edilen bir tekrar olup olmadığı; fanın gerçek bir fana benzeyip
+  benzemediği.
+- Okyanus sesindeki dalga kabarmalarının uyutup uyutmadığı ya da uyandırıp uyandırmadığı.
+- Uzun gürültü parçalarındaki eklerin duyulup duyulmadığı (ölçümde çukur yok; kulak daha hassas olabilir).
+- Kapakların ve önerilen liste adlarının beğenilip beğenilmediği.
+
+**Tekrarlanabilirlik.** Aynı tohum aynı besteyi, aynı enstrüman seçimini ve aynı seviyeleri verir; eklentisiz
+(`AMBIENT_EKLENTISIZ=1`) çıktı bit bit aynıdır. Gerçek eklentilerle (Vital, Valhalla, FabFilter) iki çalıştırma arasında
+yaklaşık −37 dB'lik çok küçük bir fark kalır, çünkü eklentiler bit düzeyinde deterministik değil. Bu güncellemeden
+önce de böyleydi.
 
 ## Lisanslar ve teşekkürler
 
@@ -181,6 +299,7 @@ Ses kayıtları gerekmez; notalar düzeyinde çalışır. Gürültü parçaları
 cd web
 npm install
 npm run dev      # http://localhost:5173 (API için başka bir pencerede: python -m ambient arayuz)
+npx tsc --noEmit # tip denetimi (önce bir kez: npm i --no-save @types/react@19 @types/react-dom@19)
 npm run build    # web/dist'i yeniden yazar
 ```
 
@@ -193,6 +312,9 @@ Arayüzü kullanmak için Node gerekmez; derlenmiş hâli `web/dist` içinde.
 - **MP3 çıkmıyor, paket hata veriyor:** ffmpeg kurulu değil ya da PATH'te değil.
 - **Bir eklenti yüklenemiyor:** otomatik olarak dahili eşdeğeri kullanılır. Tamamen kapatmak için
   `AMBIENT_EKLENTISIZ=1`.
-- **Port dolu:** `baslat.bat --port 8800`.
+- **Port dolu:** `baslat.bat --port 8800`. Spotify kullanıyorsan bu portun redirect adresini de Dashboard'a ekle.
+- **Spotify'a bağlanmıyor:** sayfa `localhost` ile açıksa http://127.0.0.1:8765 ile aç; redirect adresi Dashboard'dakiyle
+  harfi harfine aynı olmalı. Liste kurarken 403: geliştirici modu sınırları (Premium sahip, en çok 5 kullanıcı); o
+  zaman **URI listesini kopyala**.
 - **Kapakta font farklı:** Windows dışında Bahnschrift / Segoe UI yerine en yakın font (Helvetica, Arial, DejaVu)
   kullanılır.
