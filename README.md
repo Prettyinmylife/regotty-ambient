@@ -5,8 +5,8 @@ kayıtlarıyla** (piyano, yaylılar, arp, çanlar, kalimba…) nota nota çalın
 masterlanır. **Zincirin hiçbir aşamasında yapay zekâ (sinir ağı) modeli yoktur.** Aynı tarif (tarz, süre, tohum, ton)
 her zaman aynı parçayı verir.
 
-- 10 tarz, 1–60 dakika (12 dakikadan uzun parçalar bölümlere ayrılır)
-- İsteğe bağlı doğa sesi: okyanus, yağmur, rüzgâr (sentezlenmiş)
+- 15 tarz, 1–60 dakika (12 dakikadan uzun parçalar bölümlere ayrılır)
+- İsteğe bağlı doğa / gürültü katmanı: okyanus, yağmur, rüzgâr, beyaz, pembe, kahverengi gürültü, fan (hepsi sentezlenmiş)
 - Her parça: WAV (44.1 kHz / 24 bit), MP3 (320 kbps) ve tarif dosyası (JSON)
 - AI izi kontrolü: AI müzik dedektörlerinin aradığı "decoder tarağı" testi
 - Yayın paketi: FLAC, MP3, 3000×3000 özgün kapak ve RouteNote formu alan alan; hiçbir yere göndermez
@@ -28,6 +28,11 @@ her zaman aynı parçayı verir.
 | `kayip` | Uzayda Kaybolmuş | Boşlukta yalnız bir sinyal, sürüklenen akorlar, etrafında dönen yıldızlar, çok uzun bir uzay yankısı |
 | `ruya` | Rüya / Dreamscape | Nostaljik, duygusal ambient: tek akor döngüsü, sekizlik nabız, döngüyle dönen bir motif; boğuk, sıcak, dolgun alt; 2-3 dk |
 | `ruya_yavas` | Rüya (slowed + reverb) | Aynı rüya yavaşlatılmış: perde ve tempo birlikte iner (akort ızgaranın dışında kalır), bir salon yankısı daha |
+| `uyku_ninni` | Uyku · Ninni | Çok yavaş pad'ler üstünde ninni: pentatonik bir hücre sorulur, bir derece aşağıdan yanıtlanır, akor sesinde kapanır; kalimba "müzik kutusu" |
+| `uyku_faz` | Uyku · Faz Döngüleri | Aynı figür iki sesle, döngü uzunlukları %3 farklı: sesler dakikalar içinde yavaşça kayıp yeniden buluşur (Reich) |
+| `gece_arpi` | Gece Arpı (Euclid) | Euclid ritmiyle (8 adımda 3 ya da 5 vuruş) akor seslerinin arpejlenmesi; her bölümde desen bir adım döner |
+| `akan_piyano` | Akan Piyano (Markov) | Adımlı, hafif alçalan, nakaratı olmayan gezinen piyano çizgisi; uzun notalar, uzun sessizlikler |
+| `gurultu` | Sadece Gürültü / Doğa | Müziksiz: beyaz / pembe / kahverengi gürültü, fan, yağmur, dalga ya da rüzgâr. En az 2 dakika (Spotify kısa gürültüyü ödemiyor), −20 LUFS |
 
 ## Gereksinimler
 
@@ -99,7 +104,7 @@ python -m ambient kontrol "cikti/3 - Quiet Harbor.wav"                          
 python -m ambient durum
 ```
 
-`--doga`: `yok`, `okyanus`, `yagmur`, `ruzgar` (verilmezse tarzın kendi seçimi). `--ton`: `C`, `Db`, … `B` ya da `otomatik`.
+`--doga`: `yok`, `okyanus`, `yagmur`, `ruzgar`, `beyaz`, `pembe`, `kahve`, `fan` (verilmezse tarzın kendi seçimi). `--ton`: `C`, `Db`, … `B` ya da `otomatik`.
 
 ## Çıktılar
 
@@ -152,6 +157,13 @@ Ortam değişkenleriyle ya da depo kökünde bir `ayarlar.json` ile değiştiril
 - YouTube Content ID'yi açma. Parçalar CC0 ve kamu malı kayıtlarla çalındığı için uygun değil; gerekçesi formda yazılı.
 - Mağazalar çok sayıda benzer "uyku/odak" parçasının art arda yüklenmesini spam sayabiliyor. Her yayını farklı tarz,
   ton ve uzunlukta tut; az ama seçilmiş yayınla.
+
+## Testler
+
+```bash
+python tests/test_desenler.py     # yeni melodi yazıcıları: aynı tohum aynı parça, nota aralığı, akor uyumu, sakinlik, çeşitlilik
+```
+Ses kayıtları gerekmez; notalar düzeyinde çalışır. Gürültü parçaları için ölçüm: `python -m ambient uret --tarz gurultu --dakika 3 --doga kahve`.
 
 ## Lisanslar ve teşekkürler
 

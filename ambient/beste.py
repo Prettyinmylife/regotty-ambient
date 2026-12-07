@@ -958,6 +958,9 @@ def yaz(tarz, sure, tohum, ton=None, mod=None, bpm=None):
             notes = nabiz(rng, skor, ayar["aralik"], bol, ayar.get("vel", 0.35), ayar.get("desen"), ayar.get("alt", 2))
         elif tip == "kanca":
             notes = kanca(rng, skor, olcek, ayar["aralik"], bol, ayar.get("oktav", True))
+        elif tip in ("ninni", "euclid", "markov", "faz"):                       # desenler.py: the 2026-12 writers
+            import desenler
+            notes = desenler.yaz(tip, rng, skor, ayar, bol)
         elif tip == "dron":
             r = ayar["aralik"][0] + (tonik - ayar["aralik"][0]) % 12
             notes = [(0.0, r, ayar.get("vel", 0.5), toplam), (0.0, r + 7, ayar.get("vel", 0.5) * 0.8, toplam)]

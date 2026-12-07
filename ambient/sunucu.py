@@ -30,9 +30,9 @@ WEB = ayarlar.KOK / "web" / "dist"
 ISLER_DIR = ayarlar.GECICI / "isler"
 ISLER_FILE = ISLER_DIR / "isler.json"
 TARZLAR = ["piyano", "solo", "uyku", "uzay", "doga", "sinema", "kristal", "meditasyon", "lofi", "kayip", "ruya",
-           "ruya_yavas"]
+           "ruya_yavas", "uyku_ninni", "uyku_faz", "gece_arpi", "akan_piyano", "gurultu"]
 TONLAR = ["otomatik", "C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
-DOGALAR = ["varsayilan", "yok", "okyanus", "yagmur", "ruzgar"]
+DOGALAR = ["varsayilan", "yok", "okyanus", "yagmur", "ruzgar", "beyaz", "pembe", "kahve", "fan"]
 ASAMALAR = [(re.compile(r"=== bitti"), "Bitti", 6), (re.compile(r"^kontrol"), "Kontrol: AI izi ve kalite", 5),
             (re.compile(r"^master"), "Mastering", 4), (re.compile(r"^miks"), "Miks: efektler ve mekanlar", 3),
             (re.compile(r"^calma: (\S+)"), "Enstrümanlar çalınıyor", 2), (re.compile(r"^beste"), "Beste yazılıyor", 1)]
@@ -148,6 +148,10 @@ def _baslat(g):
         return 400, {"error": "Bilinmeyen tarz"}
     if not 1 <= dakika <= 60:
         return 400, {"error": "Süre 1-60 dakika olmalı"}
+    if tarz == "gurultu" and dakika < 2:
+        return 400, {"error": "Gürültü parçası en az 2 dakika olmalı (Spotify daha kısa gürültüyü ödemiyor)"}
+    if tarz == "gurultu" and doga == "yok":
+        return 400, {"error": "Gürültü parçası için bir tür seç (beyaz, pembe, kahverengi, fan, yağmur, okyanus, rüzgâr)"}
     if ton not in TONLAR or doga not in DOGALAR:
         return 400, {"error": "Geçersiz ton ya da doğa sesi"}
     if tohum not in (None, ""):

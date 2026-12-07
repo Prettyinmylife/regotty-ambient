@@ -259,6 +259,77 @@ TARZLAR["ruya_yavas"] = {**copy.deepcopy(TARZLAR["ruya"]), "ad": "Rüya (slowed 
                          "yavaslat": (0.82, 0.90), "yavas_salon": -9.0}
 for _p, _a in (("bas", (29, 41)), ("govde", (41, 53))):                         # the low parts written ~3 semitones up:
     TARZLAR["ruya_yavas"]["partiler"][_p]["aralik"] = _a                        # the slowing takes them back down
+# ---- 2026-12: four sleep / ambient styles built on desenler.py's new writers ------------------------------------------
+# the same kinds of sound as Derin Uyku / Sakin Piyano (pads, the piano, the loops' bells) under a new kind of line
+TARZLAR["uyku_ninni"] = dict(
+    ad="Uyku · Ninni", modlar=["ionian", "lydian", "mixolydian", "dorian"], bpm=(44, 52), akor_bar=4, enerji=0.72,
+    uzay="Large Magellanic Cloud", salon=3.4, lufs=-18.0, parlaklik=-3.5, egim=0.3,
+    partiler={
+        "pad": dict(tip="pad", aralik=(45, 69), ses=4, vel=0.45),
+        "yayli_pad": dict(tip="pad", aralik=(41, 65), ses=3, vel=0.38, esik=0.2),
+        "ninni": dict(tip="ninni", aralik=(60, 79), bolumler=["A", "B", "A2", "C"], yogunluk=0.85, vel=0.3),
+        "kutu": dict(tip="ninni", aralik=(72, 91), bolumler=["B", "C"], yogunluk=0.55, vel=0.26, esik=0.45),
+        "sub": dict(tip="bas", aralik=(26, 38), vel=0.5),
+    },
+    ses={"pad": dict(cal="vital:salomon", bus="pad", db=-5), "yayli_pad": dict(cal="vital:yayli", bus="pad", db=-9),
+         "ninni": dict(cal="piyano", bus="piyano", db=-2), "kutu": dict(cal="set:kalimba", bus="canlar", db=-13),
+         "sub": dict(cal="sub", bus="sub", db=SUB_DB)},
+    doku=dict(db=-17))
+TARZLAR["uyku_faz"] = dict(
+    ad="Uyku · Faz Döngüleri", modlar=["lydian", "ionian", "dorian"], bpm=(46, 54), akor_bar=4, enerji=0.75,
+    uzay="Large Magellanic Cloud", salon=3.6, lufs=-18.0, parlaklik=-3.0, egim=0.3,
+    partiler={
+        "pad": dict(tip="pad", aralik=(45, 69), ses=4, vel=0.45),
+        "yayli_pad": dict(tip="pad", aralik=(41, 65), ses=3, vel=0.36, esik=0.3),
+        "faz": dict(tip="faz", aralik=(60, 84), bolumler=["A", "B", "A2", "C"], vel=0.3, adim_beat=1.5, kayma=0.03,
+                    yogunluk=0.85, ses_say=2),
+        "faz_ust": dict(tip="faz", aralik=(72, 93), bolumler=["B", "C"], vel=0.24, adim_beat=2.0, kayma=0.045,
+                        yogunluk=0.8, ses_say=2, esik=0.5),
+        "sub": dict(tip="bas", aralik=(26, 38), vel=0.5),
+    },
+    ses={"pad": dict(cal="vital:salomon", bus="pad", db=-5), "yayli_pad": dict(cal="vital:yayli", bus="pad", db=-9),
+         "faz": dict(cal="dongu:kalimba,arp", bus="canlar", db=-5),
+         "faz_ust": dict(cal="dongu:vibrafon,el_cani", bus="canlar", db=-13), "sub": dict(cal="sub", bus="sub", db=SUB_DB)},
+    doku=dict(db=-17))
+TARZLAR["gece_arpi"] = dict(
+    ad="Gece Arpı (Euclid)", modlar=["aeolian", "dorian", "ionian", "lydian"], bpm=(50, 60), akor_bar=2, enerji=0.8,
+    uzay="Cirrus Major", salon=3.2, lufs=-17.0, parlaklik=-2.5, egim=0.3,
+    partiler={
+        "pad": dict(tip="pad", aralik=(45, 69), ses=4, vel=0.45),
+        "yaylilar": dict(tip="pad", aralik=(48, 72), ses=3, vel=0.3, esik=0.35),
+        "arp": dict(tip="euclid", aralik=(52, 76), bolumler=ICLER, vel=0.3, adim=8, adim_beat=1.0),
+        "arp_ust": dict(tip="euclid", aralik=(64, 88), bolumler=["B", "C"], vel=0.22, adim=12, adim_beat=0.5, esik=0.5),
+        "sub": dict(tip="bas", aralik=(26, 38), vel=0.5, esik=0.3),
+    },
+    ses={"pad": dict(cal="vital:salomon", bus="pad", db=-6), "yaylilar": dict(cal="yaylilar", bus="yaylilar", db=-8),
+         "arp": dict(cal="piyano", bus="piyano", db=-2), "arp_ust": dict(cal="set:arp", bus="arp", db=-9),
+         "sub": dict(cal="sub", bus="sub", db=SUB_DB)},
+    doku=dict(db=-18))
+TARZLAR["akan_piyano"] = dict(
+    ad="Akan Piyano (Markov)", modlar=["ionian", "lydian", "aeolian", "dorian"], bpm=(52, 62), akor_bar=2, enerji=0.85,
+    uzay="Cirrus Major", salon=3.0, lufs=-16.5, parlaklik=-2.0, egim=0.3,
+    partiler={
+        "piyano": dict(tip="markov", aralik=(60, 84), bolumler=ICLER, yogunluk=0.7, vel=0.3),
+        "sol_el": dict(tip="sol_el", bolumler=ICLER, vel=0.22),
+        "pad": dict(tip="pad", aralik=(48, 72), ses=4, vel=0.45),
+        "yaylilar": dict(tip="pad", aralik=(50, 74), ses=3, vel=0.28, esik=0.5),
+        "canlar": dict(tip="dongu", aralik=(74, 91), bolumler=["B", "C", "kapanis"], n=2, esik=0.55, periyot=(19.0, 37.0)),
+        "sub": dict(tip="bas", aralik=(26, 38), vel=0.5, esik=0.4),
+    },
+    ses={"piyano": dict(cal="piyano", bus="piyano", db=0), "sol_el": dict(cal="piyano", bus="piyano", db=-5),
+         "pad": dict(cal="vital:analog", bus="pad", db=-9), "yaylilar": dict(cal="yaylilar", bus="yaylilar", db=-7),
+         "canlar": dict(cal="dongu:vibrafon,el_cani", bus="canlar", db=-15), "sub": dict(cal="sub", bus="sub", db=SUB_DB)},
+    doku=dict(db=-19))
+# a piece of nothing but a sleep sound (no music): white / pink / brown noise, a fan, rain, surf or wind -- written by
+# gurultu_parca(), in chunks, at a quiet loudness (Spotify turns loud tracks down and leaves quiet ones as they are).
+# Spotify pays a "noise" recording only from two minutes (2024 royalty rules), so the generator refuses anything shorter
+SADECE_GURULTU_DK = 2.0
+GURULTU_TURLERI = ["pembe", "beyaz", "kahve", "fan", "yagmur", "okyanus", "ruzgar"]
+TARZLAR["gurultu"] = dict(ad="Sadece Gürültü / Doğa", sadece_gurultu=True, doga="pembe", lufs=-20.0, modlar=[], bpm=(0, 0))
+GURULTU_AD = {"beyaz": "White Noise", "pembe": "Pink Noise", "kahve": "Brown Noise", "fan": "Fan Sound",
+              "yagmur": "Rain Sounds", "okyanus": "Ocean Waves", "ruzgar": "Wind Sounds"}
+GURULTU_SIFAT = ["Soft", "Deep", "Gentle", "Quiet", "Calm", "Steady", "Smooth", "Night", "Warm", "Low", "Even", "Still"]
+GURULTU_SON = ["for Sleep", "at Night", "for Deep Rest", "for Focus", "for Relaxation", "for Studying", "till Morning"]
 # where each bus sits and how much of it each space gets (dB re the bus); every return is band-limited
 BUSLAR = {"piyano": dict(salon=-9, uzay=-15, eko=-21), "yaylilar": dict(salon=-6, uzay=-11, eko=-99),
           "pad": dict(salon=-99, uzay=-10, eko=-99), "canlar": dict(salon=-8, uzay=-3, eko=-10),
@@ -295,6 +366,16 @@ KELIMELER = {"kayip": (["Lost", "Drifting", "Distant", "Silent", "Weightless", "
                        "far from home", "in the rain", "of a quiet town", "between dreams"],
                       ["afterglow", "nostalgia", "solitude", "reverie", "stillness", "haze", "evermore", "lullaby",
                        "homesick", "tidal", "overcast", "dusk", "nightfall", "wistful", "undertow"])}
+# the sleep styles: bedtime words (adjectives, nouns, endings, single words)
+_UYKU_KEL = (["Sleepy", "Drowsy", "Hushed", "Soft", "Quiet", "Gentle", "Slow", "Still", "Moonlit", "Velvet", "Tender", "Calm",
+              "Warm", "Dim", "Faint", "Silver", "Late", "Low"],
+             ["Lullaby", "Moon", "Pillow", "Night", "Dream", "Lantern", "Blanket", "Stars", "Cradle", "Slumber", "Harbor",
+              "Window", "Candle", "Meadow", "Tide", "Clouds", "Hours", "Garden"],
+             ["before Sleep", "at Midnight", "under the Moon", "in the Dark", "all Night", "by the Window", "at Bedtime",
+              "after Dusk", "till Morning"],
+             ["Nightfall", "Bedtime", "Drift", "Hush", "Lullaby", "Slumber", "Stillness", "Evenfall"])
+for _k in ("uyku_ninni", "uyku_faz", "gece_arpi", "akan_piyano"):
+    KELIMELER[_k] = _UYKU_KEL
 
 
 def log(m):
@@ -474,6 +555,8 @@ def doga_katmani(tur, n, rng):
         return sentez.yagmur(n, rng)
     if tur == "ruzgar":
         return sentez.ruzgar(n, rng)
+    if tur in sentez.GURULTULER:                                                # 2026-12: white / pink / brown / fan
+        return sentez.GURULTULER[tur](n, rng)
     return None
 
 
@@ -748,6 +831,16 @@ PALETLER = {
              "uzay": ["Andromeda", "Cirrus Major", "Triangulum"]},
 }
 PALETLER["ruya_yavas"] = PALETLER["ruya"]
+PALETLER["uyku_ninni"] = {"ses.pad.cal": ["vital:salomon", "vital:salomon", "vital:analog"],
+                          "ses.ninni.cal": ["piyano", "piyano", "set:vibrafon"],
+                          "uzay": ["Large Magellanic Cloud", "Cirrus Major"], "salon": [3.0, 3.4, 3.8]}
+PALETLER["uyku_faz"] = {"ses.pad.cal": ["vital:salomon", "vital:analog"],
+                        "ses.faz.cal": ["dongu:kalimba,arp", "dongu:arp,vibrafon"],
+                        "uzay": ["Large Magellanic Cloud", "Andromeda"]}
+PALETLER["gece_arpi"] = {"ses.pad.cal": ["vital:salomon", "vital:analog", "vital:derin"],
+                         "uzay": ["Cirrus Major", "Gemini", "Large Magellanic Cloud"], "salon": [2.8, 3.2, 3.8]}
+PALETLER["akan_piyano"] = {"ses.pad.cal": ["vital:analog", "vital:yayli", "vital:salomon"],
+                           "uzay": ["Cirrus Major", "Gemini", "Andromeda"], "salon": [2.6, 3.0, 3.6]}
 
 
 def palet(ad, tarz, tohum):
@@ -865,6 +958,61 @@ def bolum(tarz, sure_s, tohum, ton, mod, bpm, doga, kat):
     return m[:, :min(n, last + SR // 2)], skor, seviyeler
 
 
+def gurultu_baslik(rng, tur, mevcut):
+    """an honest title for a noise piece: what it is, in plain words (Brown Noise for Sleep)"""
+    ad = GURULTU_AD.get(tur, "Ambient Sounds")
+    for _ in range(100):
+        r = rng.random()
+        b = (f"{rng.choice(GURULTU_SIFAT)} {ad}" if r < 0.4 else f"{ad} {rng.choice(GURULTU_SON)}" if r < 0.8 else
+             f"{rng.choice(GURULTU_SIFAT)} {ad} {rng.choice(GURULTU_SON)}")
+        if b.lower() not in mevcut:
+            return b
+    return f"{ad} {int(rng.integers(2, 99))}"
+
+
+def yavas_seviye(x, oran=0.85, pencere=4.0, sinir_db=12.0):
+    """a slow leveller for the gusty beds (surf, wind, rain): the gain rides toward the piece's long-term RMS
+    ((long / short) ** oran, at most +-sinir_db, smoothed over `pencere` s) so no wave or gust jumps out of a sleeper's
+    night. Measured on 3 min beds, loudness of 3 s windows: surf -28.8..-15.2 LUFS, wind -33.7..-13.2 before"""
+    from scipy.ndimage import uniform_filter1d
+    p = (x.astype(np.float64) ** 2).mean(0)
+    kisa = np.sqrt(uniform_filter1d(p, max(3, int(pencere * SR)), mode="nearest"))
+    uzun = np.sqrt(p.mean())
+    g_db = np.clip(oran * 20 * np.log10((uzun + 1e-9) / (kisa + 1e-9)), -sinir_db, sinir_db)
+    g = 10 ** (uniform_filter1d(g_db, max(3, int(pencere * SR / 2)), mode="nearest") / 20)
+    return (x * g.astype(np.float32)[None]).astype(np.float32)
+
+
+def gurultu_parca(tarz, sure_s, tohum, tur, hedef=None):
+    """a noise-only piece -> (stereo, the recipe's "beste" block). Written in chunks of at most six minutes (each its own
+    seed, each brought to the target loudness, peaks held under -1 dBTP) and joined over six seconds, equal power: noise
+    is stationary, so the join cannot be heard, and an hour never has to sit in memory as float64"""
+    hedef = tarz.get("lufs", -20.0) if hedef is None else hedef
+    CH, F = 360.0, 6.0
+    k = max(1, int(np.ceil((sure_s - F) / (CH - F))))
+    L = (sure_s + (k - 1) * F) / k
+    log(f"beste: gurultu ({tur}), {sure_s / 60:g} dk, {k} parca")
+    m = None
+    for i in range(k):
+        log(f"calma: {tur}" + (f" ({i + 1}/{k})" if k > 1 else ""))
+        rng = np.random.default_rng(tohum + 104729 * (i + 1))
+        x = doga_katmani(tur, int(L * SR), rng)
+        x = np.pad(x, ((0, 0), (0, max(0, int(L * SR) - x.shape[1]))))[:, :int(L * SR)].astype(np.float32)
+        if tur in ("okyanus", "ruzgar", "yagmur"):                              # gusty beds: even out the swells
+            x = yavas_seviye(x)
+        x *= 10 ** ((hedef - lufs(x)) / 20)
+        tp = gercek_tepe(x)
+        if tp > -1.0:                                                           # a gust or a drop: back under the ceiling
+            x *= 10 ** ((-1.0 - tp) / 20)
+        m = x if m is None else birlestir(m, x, F)
+    log("miks: parcalar birlestirildi")
+    m = solma(m, 3.0, 6.0)
+    log(f"master: {lufs(m):.1f} LUFS")
+    oz = {"ton": "-", "bpm": None, "sure": round(m.shape[1] / SR, 1), "bolumler": [], "akorlar": [], "notalar": {},
+          "gurultu": tur}
+    return m, oz
+
+
 def birlestir(a, b, gecis):
     """b joined to the end of a over `gecis` s, equal-power (the two are unrelated: their powers add)"""
     g = int(gecis * SR)
@@ -883,8 +1031,10 @@ def sonraki_no(klasor):
     return m + 1
 
 
-def zincir():
+def zincir(gurultu=False):
     """what this piece was made with, from what the machine had (eklenti.KULLANIM)"""
+    if gurultu:
+        return "sentezlenmis gurultu / doga sesi (acik DSP: FFT ile sekillendirilmis gurultu); hicbir asamada sinir agi yok"
     gercek = sorted(k for k, v in KULLANIM.items() if v == "eklenti")
     yedek = sorted(k for k, v in KULLANIM.items() if v == "yedek")
     parca = ["kural tabanli beste", "gercek enstruman kayitlari (Salamander, VSCO 2 CE, VCSL)"]
@@ -915,16 +1065,26 @@ def main(argv=None):
     cikis = Path(a.cikis); cikis.mkdir(parents=True, exist_ok=True)
     no = a.no or sonraki_no(cikis)
     mevcut = {re.sub(r"^\d+\s*-\s*", "", f.stem).lower() for f in cikis.glob("*.json")}
-    baslik = a.baslik.strip() or baslik_uret(rng, mevcut, KELIMELER.get(a.tarz) or KELIMELER.get(tarz.get("dizi")))
+    gurultu_modu = bool(tarz.get("sadece_gurultu"))
+    if gurultu_modu and a.dakika < SADECE_GURULTU_DK:
+        sys.exit(f"gurultu parcasi en az {SADECE_GURULTU_DK:g} dakika olmali (Spotify bundan kisa gurultuyu odemiyor)")
+    doga = tarz.get("doga") if a.doga is None else (None if a.doga == "yok" else a.doga)
+    if gurultu_modu and doga not in GURULTU_TURLERI:
+        doga = tarz.get("doga")
+    baslik = a.baslik.strip() or (gurultu_baslik(rng, doga, mevcut) if gurultu_modu else
+                                  baslik_uret(rng, mevcut, KELIMELER.get(a.tarz) or KELIMELER.get(tarz.get("dizi"))))
     if tarz.get("kucuk_baslik") and not a.baslik.strip():                       # the genre writes its titles lower case
         baslik = baslik.lower()
-    doga = tarz.get("doga") if a.doga is None else (None if a.doga == "yok" else a.doga)
     ton = None if a.ton in ("", "otomatik") else NOTA[a.ton]
     log(f"=== ambient {no}: {baslik} -- {tarz['ad']}, {a.dakika:g} dk, tohum {tohum}")
     kat = Path(a.katmanlar) if a.katmanlar else None
     hedef = tarz.get("lufs", -16.0)
 
-    if a.dakika <= UZUN_DK:
+    skor = None
+    if gurultu_modu:
+        m, oz = gurultu_parca(tarz, a.dakika * 60.0, tohum, doga)
+        seviyeler = {}
+    elif a.dakika <= UZUN_DK:
         m, skor, seviyeler = bolum(tarz, a.dakika * 60.0, tohum, ton, None, None, doga, kat)
         oz = skor.ozet()
     else:
@@ -970,7 +1130,7 @@ def main(argv=None):
     rapor = {"no": no, "baslik": baslik, "tarz": a.tarz, "tarz_adi": tarz["ad"], "dakika": a.dakika, "tohum": tohum,
              "palet": secim,
              "ton_istek": a.ton, "doga": doga or "yok", "beste": oz, "parti_lufs": seviyeler, "olcum": olcum,
-             "zincir": zincir(), "eklentiler": dict(sorted(KULLANIM.items())),
+             "zincir": zincir(gurultu_modu), "eklentiler": dict(sorted(KULLANIM.items())),
              "kaynaklar": (KUT / "LISANS.txt").read_text(encoding="utf-8") if (KUT / "LISANS.txt").exists() else ""}
     if a.kontrol == "evet":
         log("kontrol: AI izi ve Audiobox")

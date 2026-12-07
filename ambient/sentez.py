@@ -385,3 +385,56 @@ def davul_ornek(nota, rng):
         y = hp(rng.standard_normal(L).astype(np.float32), 6500.0) * np.exp(-tt / 0.03) * 0.45
     y = np.asarray(y, np.float32) / (np.abs(y).max() + 1e-9) * 0.7
     return np.stack([y, y])
+
+
+# ---- 2026-12: coloured noise for sleep (white / pink / brown / fan) -------------------------------------------------
+# Classic DSP, no model: noise shaped in the frequency domain to a power law (white f^0, pink f^-1, brown f^-2) with the
+# corners a sleeper's ear and a phone's speaker want, in the same FFT (zero phase: a time-domain high-pass started on a
+# wandering brown signal threw a 12-22 dBFS spike at sample 0, crest 30-40 dB). Each channel its own noise (the width of a
+# room, no comb in mono) and a slow random swell of a fraction of a dB so it never sits dead still.
+def renkli(n, rng, us, hp_hz=25.0, lp_hz=16000.0, hp_n=2, lp_n=2):
+    """mono noise with power spectrum ~ f^-us between the corners (Butterworth magnitudes, zero phase), unit RMS"""
+    w = rng.standard_normal(n + 1)
+    S = np.fft.rfft(w)
+    f = np.fft.rfftfreq(len(w), 1 / SR); f[0] = f[1]
+    g = f ** (-us / 2.0) / np.sqrt(1.0 + (hp_hz / f) ** (2 * hp_n)) / np.sqrt(1.0 + (f / lp_hz) ** (2 * lp_n))
+    y = np.fft.irfft(S * g, n=len(w))[:n]
+    return (y / (np.std(y) + 1e-12)).astype(np.float32)
+
+
+def _stereo(n, rng, us, ortak=0.0, **kw):
+    """two channels (a share `ortak` of one common noise: 0 = fully apart)"""
+    c = renkli(n, rng, us, **kw) if ortak > 0 else 0.0
+    return np.stack([np.sqrt(1 - ortak) * renkli(n, rng, us, **kw) + np.sqrt(ortak) * c for _ in range(2)]).astype(np.float32)
+
+
+def beyaz(n, rng):
+    """white noise, softened: 30 Hz - 14 kHz (the ear's top is harsh at the level the rest of a sleep mix sits at)"""
+    return _stereo(n, rng, 0.0, 0.15, hp_hz=30.0, lp_hz=14000.0) * yavas(n, rng, 0.02, 0.10)
+
+
+def pembe_stereo(n, rng):
+    """pink noise, 25 Hz - 16 kHz"""
+    return _stereo(n, rng, 1.0, 0.15, hp_hz=25.0, lp_hz=16000.0) * yavas(n, rng, 0.02, 0.10)
+
+
+def kahve(n, rng):
+    """brown (red) noise: -6 dB/octave from 45 Hz (4th-order corner) to 8 kHz; the deep rumble of a waterfall / a far jet"""
+    return _stereo(n, rng, 2.0, 0.25, hp_hz=45.0, lp_hz=8000.0, hp_n=4) * yavas(n, rng, 0.015, 0.10)
+
+
+def fan(n, rng):
+    """a fan / air conditioner: brown-pink air (70 Hz - 5 kHz) with a motor's low hum (a fundamental near 100-130 Hz
+    and two overtones, drifting a few cents) and the blades' whoosh -- a faint 6-9 Hz beat in the level"""
+    base = _stereo(n, rng, 1.5, 0.30, hp_hz=70.0, lp_hz=5000.0, hp_n=4)
+    t = np.arange(n) / SR
+    f0 = float(rng.uniform(100.0, 130.0))
+    drift = 1.0 + 0.004 * yavas(n, rng, 0.02, 1.0)
+    ph = 2 * np.pi * np.cumsum(f0 * drift) / SR
+    hum = 0.05 * (np.sin(ph) + 0.5 * np.sin(2 * ph + 0.7) + 0.25 * np.sin(3 * ph + 1.9)).astype(np.float32)
+    ruzgar_ = (1.0 + 0.035 * np.sin(2 * np.pi * float(rng.uniform(6.0, 9.0)) * t + rng.uniform(0, 6.28))).astype(np.float32)
+    x = base * ruzgar_ + hum[None] * 0.5
+    return (x * yavas(n, rng, 0.03, 0.14)).astype(np.float32)
+
+
+GURULTULER = {"beyaz": beyaz, "pembe": pembe_stereo, "kahve": kahve, "fan": fan}

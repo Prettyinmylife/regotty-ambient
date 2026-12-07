@@ -10,7 +10,7 @@ import './AmbientAtolye.css';
 // Composed by rules, played on recordings of real instruments, mixed with FabFilter / Valhalla when installed (built-in
 // stand-ins otherwise) -- no AI model anywhere, and every piece is checked for the decoder comb AI-music detectors look for.
 
-type Tarz = 'piyano' | 'solo' | 'uyku' | 'uzay' | 'doga' | 'sinema' | 'kristal' | 'meditasyon' | 'lofi' | 'kayip' | 'ruya' | 'ruya_yavas';
+type Tarz = 'piyano' | 'solo' | 'uyku' | 'uzay' | 'doga' | 'sinema' | 'kristal' | 'meditasyon' | 'lofi' | 'kayip' | 'ruya' | 'ruya_yavas' | 'uyku_ninni' | 'uyku_faz' | 'gece_arpi' | 'akan_piyano' | 'gurultu';
 interface Is {
   id: string; tarz: Tarz; dakika: number; ton: string; doga: string; baslik: string;
   durum: 'calisiyor' | 'bitti' | 'hata' | 'durduruldu';
@@ -35,11 +35,17 @@ const TARZLAR: { k: Tarz; ad: string; not: string }[] = [
   { k: 'kayip', ad: 'Uzayda Kaybolmuş', not: 'Boşlukta yalnız bir sinyal, sürüklenen akorlar, etrafında dönen yıldızlar ve çok uzun bir uzay yankısı.' },
   { k: 'ruya', ad: 'Rüya / Dreamscape', not: 'Nostaljik, duygusal ambient: baştan sona dönen tek akor döngüsü, sekizlik nabız, akılda kalan bir motif; boğuk, sıcak ve dolgun. En iyisi 2-3 dk.' },
   { k: 'ruya_yavas', ad: 'Rüya (slowed + reverb)', not: 'Aynı rüya, yavaşlatılmış: perde ve tempo birlikte iner, bir salon yankısı daha eklenir.' },
+  { k: 'uyku_ninni', ad: 'Uyku · Ninni', not: 'Çok yavaş pad\'ler üstünde ninni: kısa bir hücre sorulur, bir derece aşağıdan yanıtlanır; kalimba müzik kutusu.' },
+  { k: 'uyku_faz', ad: 'Uyku · Faz Döngüleri', not: 'Aynı figür iki sesle, döngüler biraz farklı uzunlukta: sesler dakikalar içinde yavaşça kayıp yeniden buluşur.' },
+  { k: 'gece_arpi', ad: 'Gece Arpı (Euclid)', not: 'Euclid ritmiyle akor seslerinin arpejlenmesi; her bölümde desen bir adım döner.' },
+  { k: 'akan_piyano', ad: 'Akan Piyano (Markov)', not: 'Adımlı, hafif alçalan, nakaratı olmayan gezinen piyano; uzun notalar ve sessizlikler.' },
+  { k: 'gurultu', ad: 'Sadece Gürültü / Doğa', not: 'Müziksiz: beyaz, pembe, kahverengi gürültü, fan, yağmur, dalga ya da rüzgâr. En az 2 dakika; "Doğa sesi" menüsünden türü seç.' },
 ];
 const SURELER = [2, 3, 5, 8, 10, 15, 20, 30, 45, 60];
 const TONLAR = ['otomatik', 'C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
 const DOGALAR: [string, string][] = [
   ['varsayilan', 'Tarzın kendi seçimi'], ['yok', 'Yok'], ['okyanus', 'Okyanus'], ['yagmur', 'Yağmur'], ['ruzgar', 'Rüzgâr'],
+  ['beyaz', 'Beyaz gürültü'], ['pembe', 'Pembe gürültü'], ['kahve', 'Kahverengi gürültü'], ['fan', 'Fan / klima'],
 ];
 const ADIMLAR = ['Beste', 'Çalma', 'Miks', 'Master', 'Kontrol'];
 const SANATCI_KEY = 'ambient.yayinSanatci';
