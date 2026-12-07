@@ -311,6 +311,75 @@ def test_tema_tahmin():
     assert liste.tema_tahmin([{"tarz": "Uzay / Dron"}]) == "ambient"
 
 
+def test_uzunluk():
+    for L in (10, 23, 50, 99, 150, 200):
+        for k in (0, 1, 4, 30):
+            for oran in (0.05, 0.12, 0.25):
+                F, kk = liste.uzunluk_plani(L, k, oran)
+                assert F + kk in (L, L - 1) and kk <= k, (L, k, oran, F, kk)
+                kendi = [{"uri": _u(10_000 + i), "sanatcilar": ["Ben"]} for i in range(k)]
+                tan = [{"uri": _u(i), "sanatcilar": [f"S{i % 9}"]} for i in range(F + 20)]   # more than needed
+                r = liste.sandwich(kendi, tan, oran=oran, tohum=L + k, uzunluk=L)
+                assert len(r["sira"]) == F + kk and r["ihlaller"] == [], (L, k, oran)
+                assert r["istatistik"]["hedef_taninmis"] == F and r["istatistik"]["kesilen_taninmis"] == 20
+    assert liste.uzunluk_plani(200, 4) == (196, 4)
+
+
+def test_uzunluk_kesme_sirasi_ve_kilit():
+    tan = [{"uri": _u(i), "sanatcilar": [f"S{i % 11}"]} for i in range(250)]
+    kendi = [{"uri": _u(10_000 + i), "sanatcilar": ["Ben"]} for i in range(4)]
+    r = liste.sandwich(kendi, tan, uzunluk=100, tohum=1, kilitli=[{"konum": 10, "uri": _u(240)}])
+    sira = r["sira"]
+    assert len(sira) == 100 and sira[10]["uri"] == _u(240) and sira[10]["kilitli"]
+    tutulan = {p["uri"] for p in sira if p["tur"] == "taninmis"}
+    assert tutulan == {_u(i) for i in range(95)} | {_u(240)}                     # the first ones, and the locked one
+    assert any("154 tanınmış parça listeye girmedi" in u for u in r["uyarilar"])
+    az = liste.sandwich(kendi, tan[:30], uzunluk=200, tohum=1)                    # too few: all of them, none cut
+    assert len(az["sira"]) == 34 and az["istatistik"]["hedef_taninmis"] == 196 and az["istatistik"]["kesilen_taninmis"] == 0
+    assert liste.sandwich(kendi, tan, uzunluk=5000)["istatistik"]["uzunluk"] == 200
+
+
+def test_sozlu_ve_liste_adi():
+    for ad in ("Song (feat. Drake)", "X ft. Y", "Night (with Z)", "Sleepwalker - Slowed", "Hit - Sped Up",
+               "no guarantees - commentary"):
+        assert liste.sozlu_mu({"ad": ad}), ad
+    assert liste.sozlu_mu({"ad": "Weightless", "explicit": True})
+    for ad in ("Weightless", "Rain on the Window", "Deep Sleep 528 Hz", "Craft"):
+        assert not liste.sozlu_mu({"ad": ad}), ad
+    for ad in ("sad songs to sleep", "Calm songs to sleep to", "Sleep Rap", "Pop Hits", "slowed + reverb"):
+        assert not liste.liste_uygun(ad), ad
+    for ad in ("Deep Sleep Music 528 Hz", "Popular Sleep Music", "classical music to study or sleep to", "White Noise"):
+        assert liste.liste_uygun(ad), ad
+    assert all("genre:" in q for t in liste.OTOMATIK.values() for q in t["parca"])     # plain words bring sung songs
+
+
+def test_secim_engelli_ve_kullanilmis():
+    s = liste.Secim(3, engelli=["drake"], kullanilmis=[_u(1), _u(2)])
+    adaylar = [{"uri": _u(1), "ad": "A", "sanatcilar": ["S1"]},                      # used elsewhere: put aside
+               {"uri": _u(9), "ad": "Hotline", "sanatcilar": ["Drake"]},             # blocked (case ignored)
+               {"uri": _u(8), "ad": "B (feat. X)", "sanatcilar": ["S8"]},            # sung
+               {"uri": _u(3), "ad": "C", "sanatcilar": ["S3"]},
+               {"uri": _u(2), "ad": "D", "sanatcilar": ["S2"]}]                      # used elsewhere: put aside
+    assert [s.dene(p) for p in adaylar] == [False, False, False, True, False]
+    assert dict(s.atlanan) == {"kullanildi": 2, "engelli": 1, "sozlu": 1} and s.kullanilmis_mi(_u(1))
+    s.yedekten_doldur()                                                               # nothing new left: reused
+    assert [p["uri"] for p in s.secilen] == [_u(3), _u(1), _u(2)] and s.yeniden == 2
+    assert any("yeniden kullanıldı" in n for n in s.notlar()) and any("engellediğin" in n for n in s.notlar())
+
+
+def test_studio_kaydi():
+    with tempfile.TemporaryDirectory() as d, mock.patch.object(liste.ayarlar, "CIKTI", Path(d)):
+        assert liste.studio_oku() == {"listeler": [], "engelli": []} and not liste.kullanilmis_uriler()
+        liste.liste_kaydet("P1", "Deep Sleep · Soft Piano", "uyku", "L1", [_u(1), _u(2), "çöp"])
+        liste.liste_kaydet("P2", "White Noise · Fan Sound", "gurultu", "L2", [_u(2), _u(3)])
+        liste.liste_kaydet("P1", "Deep Sleep · Soft Piano", "uyku", "L1", [_u(1), _u(4)])   # the same one again
+        k = liste.kullanilmis_uriler()
+        assert k == {_u(1): 1, _u(4): 1, _u(2): 1, _u(3): 1} and len(liste.studio_oku()["listeler"]) == 2
+        assert liste.engelle("Drake") == ["Drake"] and liste.engelle("drake") == ["drake"]
+        assert liste.engelle("DRAKE", kaldir=True) == [] and liste.engelle("  ") == []
+        assert (Path(d) / "_studio.json").exists()
+
+
 if __name__ == "__main__":
     for ad, f in sorted(globals().items()):
         if ad.startswith("test_") and callable(f):

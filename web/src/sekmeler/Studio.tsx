@@ -2,14 +2,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Search, Plus, X, Lock, LockOpen, GripVertical, Shuffle, Copy, Send, Loader2, Link2, ListMusic, Sparkles, ImageIcon,
   TriangleAlert, ExternalLink, Rocket, Music, Disc3, Check, SlidersHorizontal, ShieldCheck, RefreshCcw, WandSparkles,
-  ListPlus, Users,
+  ListPlus, Users, Ban,
 } from 'lucide-react';
 import { useVeri } from '../baglam';
-import type { Ihlal, Istatistik, PListe, SParca, Sandvic } from '../ortak/api';
+import type { Gecmis, Ihlal, Istatistik, PListe, SParca, Sandvic } from '../ortak/api';
 import { api, sureYaz, yerel, yerelYaz } from '../ortak/api';
-import { Secici } from '../ortak/Secici';
 import { BosDurum, Kart } from '../ortak/bilesenler';
-import { KURAL_METNI, TEMALAR } from '../ortak/veri';
+import { KURAL_METNI } from '../ortak/veri';
 
 // Playlist Studio: a playlist in your own Spotify account, built as a sandwich -- the well-known tracks you picked
 // (searched or pasted), with your own released pieces spread through them by the rules (liste.py). The preview is
@@ -17,7 +16,9 @@ import { KURAL_METNI, TEMALAR } from '../ortak/veri';
 // stays put when you reshuffle. Nothing here streams or plays anything on Spotify: it only builds your playlist.
 // Auto fill: Spotify gives apps no play counts and not the tracks of other people's playlists, so it fills either from
 // Spotify's search order for the theme, or from a pool you paste from popular playlists (copied in the Spotify app):
-// tracks in more of the playlists first, then the ones nearer a top. None of yours, at most two per artist.
+// tracks in more of the playlists first, then the ones nearer a top. None of yours, at most two per artist, none
+// that looks sung, none by an artist you blocked; a track already in another playlist of yours only when nothing new
+// is left. Each theme (sleep, ambient, white noise, ...) is its own draft, kept apart in localStorage.
 
 const URI_RX = [/^spotify:track:([0-9A-Za-z]{22})$/,
   /^(?:https?:\/\/)?open\.spotify\.com\/(?:intl-[a-z]{2}(?:-[a-z]{2})?\/)?(?:embed\/)?track\/([0-9A-Za-z]{22})(?:[/?#].*)?$/i];
@@ -28,23 +29,42 @@ const uriNormalize = (s: string) => {
 };
 
 interface Durum {
-  taninmis: SParca[]; haric: string[]; oran: number; tohum: number; sira: SParca[] | null; tema: string; ad: string;
+  taninmis: SParca[]; oran: number; tohum: number; sira: SParca[] | null; tema: string; ad: string;
   aciklama: string; kapakTohum: number; kapakYazi: boolean; herkeseAcik: boolean;
   kural: { minAralik: number; basKoru: number; sonKoru: number };
-  temaElle: boolean;                              // the theme was picked by hand (else it follows your own tracks)
+  uzunluk: number;                                // the playlist's length, in tracks
+  kendiElle: Record<string, boolean>;             // own tracks ticked / unticked by hand (else: the ones of this theme)
   havuz: { ad: string; uris: string[] }[];        // the auto fill's pool: one entry per playlist pasted
   koru: boolean;                                  // auto fill keeps the tracks already on the list
 }
 const ANAHTAR = 'ambient.studio';
 const yeniTohum = () => Math.floor(Math.random() * 2_000_000_000) + 1;
 const ilkDurum = (): Durum => ({
-  taninmis: [], haric: [], oran: 0.12, tohum: yeniTohum(), sira: null, tema: 'uyku', ad: '', aciklama: '',
+  taninmis: [], oran: 0.12, tohum: yeniTohum(), sira: null, tema: 'uyku', ad: '', aciklama: '',
   kapakTohum: yeniTohum(), kapakYazi: false, herkeseAcik: false, kural: { minAralik: 5, basKoru: 3, sonKoru: 2 },
-  temaElle: false, havuz: [], koru: true,
+  uzunluk: 200, kendiElle: {}, havuz: [], koru: true,
 });
+const TEMA_SIRA = ['uyku', 'ambient', 'gurultu', 'piyano', 'yagmur', 'meditasyon', 'odak'];
+const TEMA_AD: Record<string, string> = {
+  uyku: 'Uyku', ambient: 'Ambient', gurultu: 'Beyaz gürültü', piyano: 'Sakin piyano', yagmur: 'Yağmur',
+  meditasyon: 'Meditasyon', odak: 'Odak',
+};
+const taslakAnahtar = (t: string) => `${ANAHTAR}.${t}`;
+const AKTIF = `${ANAHTAR}.aktif`;
+/** a theme's draft; the one draft of before (a single "ambient.studio") becomes the draft of its theme */
+function taslakOku(t: string): Durum {
+  const kayitli = yerel<Partial<Durum> | null>(taslakAnahtar(t), null);
+  const eski = yerel<Partial<Durum>>(ANAHTAR, {});
+  return { ...ilkDurum(), ...(kayitli ?? ((eski.tema ?? 'uyku') === t ? eski : {})), tema: t };
+}
+/** the well-known tracks of the other themes' drafts: the auto fill keeps them out while new ones last */
+const digerTaslaklar = (t: string) => TEMA_SIRA.filter((x) => x !== t)
+  .flatMap((x) => (yerel<Partial<Durum> | null>(taslakAnahtar(x), null)?.taninmis ?? []).map((p) => p.uri));
+const SOZLU_RX = /\b(feat\.?|ft\.|featuring)\s|\(with\s|\blyrics?\b|\bsped\s*up\b|\bslowed\b|\bcommentary\b|\binterview\b/i;
+const sozluMu = (p: SParca) => !!p.explicit || SOZLU_RX.test(p.ad ?? '');
 const HAVUZ_LISTE = 10, HAVUZ_PARCA = 1000;
 const sayiKisa = new Intl.NumberFormat('tr-TR', { notation: 'compact', maximumFractionDigits: 1 });
-const TEMA_SECENEK = TEMALAR.map((t) => ({ deger: t.k, ad: t.ad }));
+
 
 function useGecikmeli<T>(deger: T, ms: number) {
   const [v, setV] = useState(deger);
@@ -55,10 +75,53 @@ function useGecikmeli<T>(deger: T, ms: number) {
 const sanatciYaz = (p: SParca) => (p.sanatcilar && p.sanatcilar.length ? p.sanatcilar.join(', ') : 'sanatçı bilinmiyor');
 
 export function Studio() {
+  const [tema, setTema] = useState<string>(() => {
+    const t = yerel<string>(AKTIF, '');
+    return TEMA_SIRA.includes(t) ? t : (yerel<Partial<Durum>>(ANAHTAR, {}).tema ?? 'uyku');
+  });
+  const [ozet, setOzet] = useState<Record<string, number>>(() => Object.fromEntries(TEMA_SIRA.map((t) => [t, taslakOku(t).taninmis.length])));
+  const onOzet = useCallback((t: string, n: number) => setOzet((x) => (x[t] === n ? x : { ...x, [t]: n })), []);
+  const sec = (t: string) => { setTema(t); yerelYaz(AKTIF, t); };
+  const sekmeler = useRef<(HTMLButtonElement | null)[]>([]);
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-2">
+        <div role="tablist" aria-label="Playlist türü" className="cam p-1.5 flex gap-1 overflow-x-auto">
+          {TEMA_SIRA.map((t, i) => (
+            <button
+              key={t} ref={(el) => { sekmeler.current[i] = el; }} role="tab" id={`tur-${t}`} aria-selected={tema === t}
+              aria-controls="studio-taslak" tabIndex={tema === t ? 0 : -1} onClick={() => sec(t)}
+              onKeyDown={(e) => {
+                if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+                e.preventDefault();
+                const j = (i + (e.key === 'ArrowRight' ? 1 : TEMA_SIRA.length - 1)) % TEMA_SIRA.length;
+                sec(TEMA_SIRA[j]); sekmeler.current[j]?.focus();
+              }}
+              className={`shrink-0 h-9 px-3.5 rounded-xl text-sm inline-flex items-center gap-2 border transition-colors ${tema === t
+                ? 'border-[var(--kenar-guclu)] bg-white/[0.08] text-[var(--yazi)] font-medium' : 'border-transparent soluk hover:bg-white/[0.04]'}`}
+            >
+              {TEMA_AD[t]}
+              {ozet[t] ? <span className="rozet !h-5 !px-1.5 !text-[10px] tabular-nums">{ozet[t]}</span> : null}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs soluk px-1">
+          Her tür ayrı bir liste: tanınmış şarkıları, havuzu, uzunluğu, adı ve kapağı ayrı tutulur. Bir listede kullanılan şarkı,
+          yeni şarkı bulundukça öteki listelere konmaz; yeni şarkı kalmayınca yeniden kullanılır.
+        </p>
+      </div>
+      <div role="tabpanel" id="studio-taslak" aria-labelledby={`tur-${tema}`}>
+        <Taslak key={tema} tema={tema} onOzet={onOzet} />
+      </div>
+    </div>
+  );
+}
+
+function Taslak({ tema, onOzet }: { tema: string; onOzet: (t: string, n: number) => void }) {
   const { spotify, yayin, bildir, git } = useVeri();
-  const [d, setD] = useState<Durum>(() => ({ ...ilkDurum(), ...yerel<Partial<Durum>>(ANAHTAR, {}) }));
+  const [d, setD] = useState<Durum>(() => taslakOku(tema));
   const guncelle = useCallback((k: Partial<Durum>) => setD((x) => ({ ...x, ...k })), []);
-  useEffect(() => { yerelYaz(ANAHTAR, d); }, [d]);
+  useEffect(() => { yerelYaz(taslakAnahtar(tema), d); onOzet(tema, d.taninmis.length); }, [d, tema, onOzet]);
 
   const [kendi, setKendi] = useState<SParca[]>([]);
   const [ist, setIst] = useState<Istatistik | null>(null);
@@ -71,30 +134,30 @@ export function Studio() {
 
   // own tracks: only the ones that are out (state "yayinda" with a Spotify URI)
   useEffect(() => {
-    void api<{ kendi: SParca[]; tema: string | null }>('/api/ambient/liste/kendi').then((r) => {
+    void api<{ kendi: SParca[] }>('/api/ambient/liste/kendi').then((r) => {
       if (!r.ok) return;
-      setKendi(r.veri.kendi);
-      const t = r.veri.tema;
-      if (t) setD((x) => (x.temaElle || x.tema === t ? x : { ...x, tema: t }));
+      setKendi([...r.veri.kendi].sort((a, b) => Number(b.tema === tema) - Number(a.tema === tema)));
     });
-  }, [yayin]);
-  const kendiAktif = useMemo(() => kendi.filter((p) => !d.haric.includes(p.uri)), [kendi, d.haric]);
+  }, [yayin, tema]);
+  const kendiAcik = useCallback((p: SParca) => d.kendiElle[p.uri] ?? (p.tema === tema), [d.kendiElle, tema]);
+  const kendiAktif = useMemo(() => kendi.filter(kendiAcik), [kendi, kendiAcik]);
 
   // the order: recomputed on every change (locked tracks keep their places)
   const oran = useGecikmeli(d.oran, 120);
+  const uzunluk = useGecikmeli(d.uzunluk, 120);
   const hesapla = useCallback(async () => {
     const no = ++istekNo.current;
     setHesaplaniyor(true);
     const kilitli = (siraRef.current ?? []).map((p, i) => (p.kilitli ? { konum: i, uri: p.uri } : null)).filter(Boolean);
     const r = await api<Sandvic>('/api/ambient/liste/sandwich', {
-      kendi: kendiAktif, taninmis: d.taninmis, oran, tohum: d.tohum, kilitli, ...d.kural,
+      kendi: kendiAktif, taninmis: d.taninmis, oran, uzunluk, tohum: d.tohum, kilitli, ...d.kural,
     });
     if (no !== istekNo.current) return;
     setHesaplaniyor(false);
     if (!r.ok) { bildir(r.veri.error ?? 'Sıra hesaplanamadı', 'hata'); return; }
     setD((x) => ({ ...x, sira: r.veri.sira }));
     setIst(r.veri.istatistik); setUyarilar(r.veri.uyarilar); setIhlaller(r.veri.ihlaller);
-  }, [kendiAktif, d.taninmis, oran, d.tohum, d.kural, bildir]);
+  }, [kendiAktif, d.taninmis, oran, uzunluk, d.tohum, d.kural, bildir]);
   useEffect(() => { void hesapla(); }, [hesapla]);
 
   const denetle = useCallback(async (sira: SParca[]) => {
@@ -162,7 +225,29 @@ export function Studio() {
   const [listelerYukleniyor, setListelerYukleniyor] = useState(false);
   const [havuzMetni, setHavuzMetni] = useState('');
   const [sonAcilan, setSonAcilan] = useState<string | null>(null);
-  const temaSec = (t: string) => { guncelle({ tema: t, temaElle: true }); setPopuler(null); };
+  const [gizlenen, setGizlenen] = useState(0);
+  const [gecmis, setGecmis] = useState<Gecmis | null>(null);
+  const gecmisAl = useCallback(() => {
+    void api<Gecmis>('/api/ambient/liste/gecmis').then((r) => { if (r.ok) setGecmis(r.veri); });
+  }, []);
+  useEffect(() => { gecmisAl(); }, [gecmisAl]);
+  const engelle = async (sanatci: string, kaldir = false) => {
+    const r = await api<{ engelli: string[] }>('/api/ambient/liste/engelle', { sanatci, kaldir });
+    if (!r.ok) { bildir(r.veri.error ?? 'Olmadı', 'hata'); return; }
+    setGecmis((g) => (g ? { ...g, engelli: r.veri.engelli } : g));
+    if (kaldir) { bildir(`${sanatci} yeniden seçilebilir`, 'bilgi'); return; }
+    const ad = sanatci.trim().toLocaleLowerCase('tr');
+    const var_ = (p: SParca) => (p.sanatcilar ?? []).some((a) => a.trim().toLocaleLowerCase('tr') === ad);
+    const n = d.taninmis.filter(var_).length;
+    setD((x) => ({ ...x, taninmis: x.taninmis.filter((p) => !var_(p)), sira: x.sira ? x.sira.filter((p) => p.tur === 'kendi' || !var_(p)) : x.sira }));
+    bildir(`${sanatci} engellendi${n ? `, ${n} şarkısı çıkarıldı` : ''}; otomatik doldurma onu bir daha seçmez`, 'iyi');
+  };
+  const sozluler = useMemo(() => d.taninmis.filter(sozluMu), [d.taninmis]);
+  const sozluleriCikar = () => {
+    const at = new Set(sozluler.map((p) => p.uri));
+    setD((x) => ({ ...x, taninmis: x.taninmis.filter((p) => !at.has(p.uri)), sira: x.sira ? x.sira.filter((p) => !at.has(p.uri)) : x.sira }));
+    bildir(`${at.size} sözlü görünen şarkı çıkarıldı`, 'iyi');
+  };
   const havuzOzet = useMemo(() => {
     const say = new Map<string, number>();
     d.havuz.forEach((h) => new Set(h.uris).forEach((u) => say.set(u, (say.get(u) ?? 0) + 1)));
@@ -175,7 +260,8 @@ export function Studio() {
     const mevcut = d.koru ? d.taninmis : [];
     setDolduruluyor(kaynak);
     const r = await api<{ parcalar: SParca[]; notlar: string[] }>('/api/ambient/liste/otomatik', {
-      kaynak, tema: d.tema, adet, mevcut, listeler: kaynak === 'havuz' ? d.havuz.map((h) => h.uris) : undefined,
+      kaynak, tema, adet, mevcut, listeler: kaynak === 'havuz' ? d.havuz.map((h) => h.uris) : undefined,
+      digerTaslaklar: digerTaslaklar(tema),
     });
     setDolduruluyor(null);
     if (!r.ok) {
@@ -188,9 +274,9 @@ export function Studio() {
   };
   const listeleriBul = async () => {
     setListelerYukleniyor(true);
-    const r = await api<{ listeler: PListe[] }>('/api/ambient/liste/populer', { tema: d.tema });
+    const r = await api<{ listeler: PListe[]; gizlenen: number }>('/api/ambient/liste/populer', { tema });
     setListelerYukleniyor(false);
-    if (r.ok) setPopuler(r.veri.listeler);
+    if (r.ok) { setPopuler(r.veri.listeler); setGizlenen(r.veri.gizlenen ?? 0); }
     else bildir(r.veri.girisGerekli ? 'Önce Ayarlar\'dan Spotify\'a bağlan' : (r.veri.error ?? 'Listeler bulunamadı'), 'hata');
   };
   const havuzaEkle = () => {
@@ -241,13 +327,13 @@ export function Studio() {
   const [sorunlar, setSorunlar] = useState<{ ad: string[]; aciklama: string[] }>({ ad: [], aciklama: [] });
   const oner = useCallback(async (tohum?: number) => {
     const r = await api<{ adlar: string[]; aciklama: string }>('/api/ambient/liste/isim', {
-      tema: d.tema, tohum: tohum ?? yeniTohum(), parcaSayisi: d.sira?.length || undefined, sureDk: ist?.sure_dk || undefined, sanatcilar,
+      tema, tohum: tohum ?? yeniTohum(), parcaSayisi: d.sira?.length || undefined, sureDk: ist?.sure_dk || undefined, sanatcilar,
     });
     if (!r.ok) return;
     setOneriler(r.veri.adlar);
     setD((x) => ({ ...x, ad: x.ad || r.veri.adlar[0], aciklama: x.aciklama || r.veri.aciklama }));
     return r.veri;
-  }, [d.tema, d.sira?.length, ist?.sure_dk, sanatcilar]);
+  }, [tema, d.sira?.length, ist?.sure_dk, sanatcilar]);
   useEffect(() => { if (!oneriler.length) void oner(d.kapakTohum); }, []);          // eslint-disable-line react-hooks/exhaustive-deps
   const adG = useGecikmeli(d.ad, 350);
   const acG = useGecikmeli(d.aciklama, 350);
@@ -274,6 +360,8 @@ export function Studio() {
       await navigator.clipboard.writeText(metin);
       bildir(`${uris.length} parça kopyalandı: Spotify masaüstünde yeni bir listeye yapıştır (Ctrl+V)`, 'iyi');
       setKopyaMetni(null);
+      const r = await api<Gecmis>('/api/ambient/liste/kaydet', { ad: d.ad.trim(), tema, uris });
+      if (r.ok) setGecmis(r.veri);
     } catch {
       setKopyaMetni(metin);                                                 // no clipboard: select it by hand
     }
@@ -281,7 +369,7 @@ export function Studio() {
   const gonder = async () => {
     setGonderiliyor(true); setSonuc(null);
     const r = await api<{ link: string; eklenen: number; kapak: string | null }>('/api/ambient/liste/olustur', {
-      ad: d.ad.trim(), aciklama: d.aciklama.trim(), uris, herkeseAcik: d.herkeseAcik, kapak: { tohum: d.kapakTohum, yazi: d.kapakYazi }, sanatcilar,
+      ad: d.ad.trim(), aciklama: d.aciklama.trim(), uris, herkeseAcik: d.herkeseAcik, kapak: { tohum: d.kapakTohum, yazi: d.kapakYazi }, sanatcilar, tema,
     });
     setGonderiliyor(false);
     if (r.ok) {
@@ -289,6 +377,7 @@ export function Studio() {
       const liste = yerel<{ ad: string; link: string; tarih: number }[]>('ambient.listeler', []);
       yerelYaz('ambient.listeler', [{ ad: d.ad.trim(), link: r.veri.link, tarih: Date.now() }, ...liste].slice(0, 30));
       bildir(`"${d.ad.trim()}" Spotify hesabında oluşturuldu (${r.veri.eklenen} parça)`, 'iyi');
+      gecmisAl();
     } else {
       setSonuc({ hata: r.veri.error ?? 'Gönderilemedi', limit: r.veri.limit || r.durum === 403 });
       if (r.veri.girisGerekli) bildir('Önce Ayarlar\'dan Spotify\'a bağlan', 'hata');
@@ -305,7 +394,7 @@ export function Studio() {
         <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
           <label className="flex-1 min-w-[240px]">
             <span className="flex items-center justify-between text-xs mb-1">
-              <span className="amb-etiket !mb-0">Kendi parçalarının payı</span>
+              <span className="amb-etiket !mb-0">Kendi parçalarının payı (en çok)</span>
               <span className="vurgu font-semibold tabular-nums text-sm">%{yuzde}</span>
             </span>
             <input
@@ -315,7 +404,20 @@ export function Studio() {
             />
             <span className="flex justify-between text-[10px] cok-soluk"><span>%5</span><span>%25</span></span>
           </label>
+          <label className="flex-1 min-w-[240px]">
+            <span className="flex items-center justify-between text-xs mb-1">
+              <span className="amb-etiket !mb-0">Liste uzunluğu</span>
+              <span className="vurgu font-semibold tabular-nums text-sm">{d.uzunluk} şarkı</span>
+            </span>
+            <input
+              type="range" min={20} max={200} step={5} value={d.uzunluk} className="kaydirici"
+              style={{ ['--dolu' as string]: `${((d.uzunluk - 20) / 180) * 100}%` }}
+              onChange={(e) => guncelle({ uzunluk: Number(e.target.value) })} aria-valuetext={`${d.uzunluk} şarkı`}
+            />
+            <span className="flex justify-between text-[10px] cok-soluk"><span>20</span><span>200</span></span>
+          </label>
           <dl className="flex items-center gap-5 text-sm" aria-live="polite">
+            <div><dt className="text-[11px] cok-soluk">Toplam</dt><dd className="font-semibold tabular-nums text-lg">{ist?.toplam ?? 0}</dd></div>
             <div><dt className="text-[11px] cok-soluk">Tanınmış</dt><dd className="font-semibold tabular-nums text-lg">{ist?.taninmis ?? 0}</dd></div>
             <div><dt className="text-[11px] cok-soluk">Kendi</dt><dd className="font-semibold tabular-nums text-lg vurgu">{ist?.kendi ?? 0}</dd></div>
             <div><dt className="text-[11px] cok-soluk">Gerçek pay</dt><dd className="font-semibold tabular-nums text-lg">%{Math.round((ist?.pay ?? 0) * 100)}</dd></div>
@@ -361,18 +463,16 @@ export function Studio() {
       <Kart baslik="Otomatik doldur" ikon={<WandSparkles size={15} />} id="otomatik" govdeSinif="p-4 md:p-5 flex flex-col gap-4"
         sag={<span className="text-xs soluk tabular-nums">Hedef <b className="text-[var(--yazi)]">{hedefSayi}</b> tanınmış · {eksik > 0 ? <span className="text-[var(--uyari)]">{eksik} eksik</span> : 'tamam'}</span>}>
         <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
-          <div className="w-48">
-            <span className="amb-etiket">Tema</span>
-            <Secici etiket="Otomatik doldurma teması" deger={d.tema} onSec={temaSec} secenekler={TEMA_SECENEK} />
-          </div>
-          <label className="flex items-center gap-2 text-xs soluk h-10">
+          <span className="rozet rozet-vurgu !h-8 !px-3 !text-xs">Tür: {TEMA_AD[tema]}</span>
+          <label className="flex items-center gap-2 text-xs soluk h-8">
             <input type="checkbox" checked={d.koru} onChange={(e) => guncelle({ koru: e.target.checked })} className="accent-[var(--vurgu-koyu)] w-4 h-4" />
             Eklediklerimi koru
           </label>
-          <p className="text-xs cok-soluk flex-1 min-w-[220px] pb-2.5">
+          <p className="text-xs cok-soluk flex-1 min-w-[220px]">
             {kendiAktif.length
-              ? `%${yuzde} pay ve kurallar için ${kendiAktif.length} kendi parçana ${hedefSayi} tanınmış parça gerekir. Tema ${d.temaElle ? 'senin seçimin' : 'parçalarına göre seçildi'}; ad önerileri de bu temayı kullanır.`
-              : `Yayında parçan yok: ${hedefSayi} parçalık bir taban kurulur, parçaların çıkınca aralarına yerleşir.`}
+              ? `${d.uzunluk} şarkılık liste: ${kendiAktif.length} kendi parçan ve ${hedefSayi} tanınmış şarkı.`
+              : `Bu türde seçili kendi parçan yok: ${hedefSayi} şarkılık bir taban kurulur, parçaların eklenince aralarına yerleşir.`}
+            {' '}Yalnızca sözsüz şarkılar: tür filtreli arama, sözlü görünenler (explicit, feat., slowed) ve engellediğin sanatçılar alınmaz.
             {!adet && ' Liste şu an hedefte; baştan doldurmak için "Eklediklerimi koru"yu kapat.'}
           </p>
         </div>
@@ -380,8 +480,8 @@ export function Studio() {
           <div className="cam-ic p-4 flex flex-col gap-3">
             <h3 className="text-sm font-medium flex items-center gap-2"><Search size={14} className="vurgu" aria-hidden /> Spotify aramasından</h3>
             <p className="text-xs soluk leading-relaxed">
-              Temaya uyan parçaları Spotify aramasının üst sıralarından alır; sanatçı başına en çok 2, senin parçaların hariç.
-              Spotify uygulamalara dinlenme sayısı vermiyor: aramada üstte çıkanlar çoğunlukla tanınmış parçalardır ama hepsi hit olmayabilir, göndermeden önce göz at.
+              Spotify'ın tür etiketiyle arar (ör. <code className="font-mono">genre:"sleep"</code>, <code className="font-mono">genre:"white noise"</code>): bu türde sözlü pop şarkı çıkmaz.
+              Sanatçı başına en çok 2, senin parçaların hariç. Spotify dinlenme sayısı vermediği için hepsi hit olmayabilir; göndermeden önce göz at.
             </p>
             <button className="dugme dugme-ana self-start" disabled={!spotify?.bagli || !!dolduruluyor || !adet} onClick={() => void doldur('arama')}>
               {dolduruluyor === 'arama' ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <WandSparkles size={14} aria-hidden />} Spotify'dan doldur{adet ? ` (${adet})` : ''}
@@ -402,7 +502,7 @@ export function Studio() {
             {populer && (
               <div className="cam-ic p-1">
                 <div className="flex items-center justify-between px-2 py-1">
-                  <span className="text-[11px] cok-soluk">{populer.length} liste, en çok takip edilen önce</span>
+                  <span className="text-[11px] cok-soluk">{populer.length} liste, en çok takip edilen önce{gizlenen ? ` · ${gizlenen} liste adı sözlü şarkı gösterdiği için gizlendi` : ''}</span>
                   <button className="dugme dugme-hayalet dugme-kucuk dugme-ikon" aria-label="Listeleri kapat" onClick={() => setPopuler(null)}><X size={12} /></button>
                 </div>
                 <ul className="flex flex-col max-h-60 overflow-y-auto">
@@ -460,6 +560,29 @@ export function Studio() {
             {notlar.map((n, i) => <li key={i}>· {n}</li>)}
           </ul>
         )}
+        {gecmis && (gecmis.listeler.length > 0 || gecmis.engelli.length > 0) && (
+          <div className="flex flex-col gap-2 border-t border-white/5 pt-3 text-[11px] soluk">
+            {gecmis.listeler.length > 0 && (
+              <p>
+                Daha önce kurulan {gecmis.listeler.length} listede {gecmis.kullanilan} tanınmış şarkı kullanıldı; yeni şarkı bulundukça bunlar tekrar konmaz.{' '}
+                {gecmis.listeler.slice(-3).map((l, i) => (
+                  <span key={l.id}>{i ? ', ' : ''}{l.link ? <a className="vurgu underline underline-offset-2" href={l.link} target="_blank" rel="noreferrer">{l.ad}</a> : l.ad}</span>
+                ))}
+              </p>
+            )}
+            {gecmis.engelli.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span>Engellenen sanatçılar:</span>
+                {gecmis.engelli.map((a) => (
+                  <span key={a} className="rozet !pr-1 gap-1">
+                    {a}
+                    <button className="rounded hover:bg-white/10 p-0.5" aria-label={`${a} engelini kaldır`} onClick={() => void engelle(a, true)}><X size={10} aria-hidden /></button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </Kart>
 
       <div className="grid lg:grid-cols-2 xl:grid-cols-[0.85fr_1fr_1.25fr] gap-5 items-start">
@@ -473,16 +596,16 @@ export function Studio() {
           ) : (
             <ul className="flex flex-col max-h-[460px] overflow-y-auto">
               {kendi.map((p) => {
-                const ac = !d.haric.includes(p.uri);
+                const ac = kendiAcik(p);
                 return (
                   <li key={p.uri}>
                     <label className="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-white/[0.03] cursor-pointer">
                       <input type="checkbox" checked={ac} className="accent-[var(--vurgu-koyu)] w-4 h-4"
-                        onChange={() => guncelle({ haric: ac ? [...d.haric, p.uri] : d.haric.filter((u) => u !== p.uri) })} />
+                        onChange={() => guncelle({ kendiElle: { ...d.kendiElle, [p.uri]: !ac } })} />
                       <span className={`isik-nokta shrink-0 ${ac ? '' : 'opacity-25'}`} aria-hidden />
                       <span className="min-w-0 flex-1">
                         <span className={`block text-sm truncate ${ac ? '' : 'soluk'}`}>{p.ad}</span>
-                        <span className="block text-xs cok-soluk truncate">{sanatciYaz(p)}{p.sure_ms ? ` · ${sureYaz(p.sure_ms / 1000)}` : ''}</span>
+                        <span className="block text-xs cok-soluk truncate">{sanatciYaz(p)}{p.sure_ms ? ` · ${sureYaz(p.sure_ms / 1000)}` : ''}{p.tema && p.tema !== tema ? ` · ${TEMA_AD[p.tema] ?? p.tema}` : ''}</span>
                       </span>
                     </label>
                   </li>
@@ -548,6 +671,9 @@ export function Studio() {
             <div>
               <div className="flex items-center justify-between mb-1">
                 <span className="amb-etiket !mb-0">Eklenenler (bu sırayla)</span>
+                {sozluler.length > 0 && (
+                  <button className="dugme dugme-kucuk !text-[var(--uyari)]" onClick={sozluleriCikar}><TriangleAlert size={12} aria-hidden /> {sozluler.length} sözlü görüneni çıkar</button>
+                )}
                 <button className="dugme dugme-hayalet dugme-kucuk" onClick={() => { if (window.confirm('Bütün tanınmış parçalar listeden çıkarılsın mı?')) guncelle({ taninmis: [], sira: null }); }}>Temizle</button>
               </div>
               <ul className="flex flex-col max-h-72 overflow-y-auto cam-ic p-1">
@@ -558,7 +684,12 @@ export function Studio() {
                       <div className="text-[13px] truncate">{p.ad ?? p.uri}</div>
                       <div className="text-[11px] cok-soluk truncate">{sanatciYaz(p)}</div>
                     </div>
+                    {sozluMu(p) && <span className="rozet !text-[10px] shrink-0 !text-[var(--uyari)]" title="Explicit ya da adında feat. / slowed var: büyük ihtimalle sözlü">sözlü?</span>}
                     {p.kac && p.kac > 1 ? <span className="rozet !text-[10px] shrink-0" title="Kaç popüler listede geçiyor">{p.kac} listede</span> : null}
+                    {(p.sanatcilar?.length ?? 0) > 0 && (
+                      <button className="dugme dugme-hayalet dugme-kucuk dugme-ikon" title={`${p.sanatcilar![0]}: engelle (bir daha seçilmez)`}
+                        aria-label={`${p.sanatcilar![0]} sanatçısını engelle`} onClick={() => void engelle(p.sanatcilar![0])}><Ban size={12} /></button>
+                    )}
                     <button className="dugme dugme-hayalet dugme-kucuk dugme-ikon" aria-label={`${p.ad ?? p.uri} çıkar`}
                       onClick={() => guncelle({ taninmis: d.taninmis.filter((x) => x.uri !== p.uri) })}><X size={12} /></button>
                   </li>
@@ -630,10 +761,7 @@ export function Studio() {
       <div className="grid lg:grid-cols-[1fr_340px] gap-5 items-start">
         <Kart baslik="Ad ve açıklama" ikon={<Sparkles size={15} />} id="ad" govdeSinif="p-5 flex flex-col gap-4">
           <div className="flex flex-wrap items-end gap-2">
-            <div className="w-48">
-              <span className="amb-etiket">Tema</span>
-              <Secici etiket="Tema" deger={d.tema} onSec={temaSec} secenekler={TEMA_SECENEK} />
-            </div>
+            <span className="rozet !h-9 !px-3 !text-xs">Tür: {TEMA_AD[tema]}</span>
             <button className="dugme" onClick={() => void oner()}><RefreshCcw size={13} aria-hidden /> Öneri</button>
             <button className="dugme dugme-hayalet" onClick={async () => { const r = await oner(); if (r) guncelle({ ad: r.adlar[0], aciklama: r.aciklama }); }}>Ad ve açıklamayı yenile</button>
           </div>

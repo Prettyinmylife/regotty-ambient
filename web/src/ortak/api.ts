@@ -34,6 +34,13 @@ export interface SParca {
   uri: string; ad?: string | null; sanatcilar?: string[] | null; album?: string | null; sure_ms?: number | null;
   gorsel?: string | null; link?: string | null; no?: number; tur?: 'kendi' | 'taninmis'; kilitli?: boolean;
   kac?: number;                                   // auto fill from a pool: in how many of the pasted playlists
+  explicit?: boolean; tema?: string;              // tema: an own track's playlist theme (from its style)
+}
+
+/** the playlists built so far and the artists blocked from the auto fill */
+export interface Gecmis {
+  listeler: { id: string; ad: string; tema: string; link: string | null; tarih: string; parca: number }[];
+  kullanilan: number; engelli: string[];
 }
 
 /** a popular playlist found for the auto fill (its tracks are not readable by apps: you copy them in Spotify) */
@@ -47,7 +54,7 @@ export interface Ihlal { kural: 'bas' | 'son' | 'aralik' | 'sanatci' | 'tekrar';
 export interface Istatistik {
   toplam: number; kendi: number; taninmis: number; pay: number; hedef_oran: number | null; sure_dk: number | null;
   istenen_kendi?: number; yerlesen_kendi?: number; sigan_en_cok?: number; tasma?: number; eksik?: number;
-  kullanilmayan_kendi?: number; hedef_taninmis?: number;
+  kullanilmayan_kendi?: number; hedef_taninmis?: number; uzunluk?: number | null; kesilen_taninmis?: number;
 }
 
 export interface Sandvic { sira: SParca[]; istatistik: Istatistik; uyarilar: string[]; ihlaller: Ihlal[]; tohum: number }

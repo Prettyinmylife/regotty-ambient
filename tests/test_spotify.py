@@ -6,6 +6,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -39,16 +40,18 @@ class Sahte:
 
     def __init__(self):
         self.cagrilar, self.yanitlar = [], []
+        self._kilit = threading.Lock()                                             # the auto fill looks up in threads
 
     def ekle(self, yontem, url_parca, yanit):
         self.yanitlar.append((yontem, url_parca, yanit))
 
     def __call__(self, yontem, url, **kw):
-        self.cagrilar.append((yontem, url, kw))
-        for i, (y, u, r) in enumerate(self.yanitlar):
-            if y == yontem and u in url:
-                self.yanitlar.pop(i)
-                return r
+        with self._kilit:
+            self.cagrilar.append((yontem, url, kw))
+            for i, (y, u, r) in enumerate(self.yanitlar):
+                if y == yontem and u in url:
+                    self.yanitlar.pop(i)
+                    return r
         raise AssertionError(f"beklenmeyen istek: {yontem} {url}")
 
     def post(self, url, **kw):
@@ -220,7 +223,7 @@ def test_arama():
         p = s.cagrilar[-1][2]["params"]
         assert p == {"q": "quiet piano", "type": "track", "limit": 10, "offset": 0}
         assert r == [{"uri": iz["uri"], "ad": "Song", "sanatcilar": ["A", "B"], "album": "Al", "sure_ms": 200000,
-                      "gorsel": "small", "link": iz["external_urls"]["spotify"]}]
+                      "explicit": False, "gorsel": "small", "link": iz["external_urls"]["spotify"]}]
         s.ekle("GET", "/v1/tracks/4uLU6hMCjMI75M1A2tKUQC", Yanit(200, iz))
         assert spotify.coz("https://open.spotify.com/intl-tr/track/4uLU6hMCjMI75M1A2tKUQC?si=1")["ad"] == "Song"
         try:
@@ -306,13 +309,15 @@ def test_populer_listeler():
         return {"id": pid, "name": f"Sleep {pid}", "owner": {"display_name": "Curator"}, "items": {"total": 120},
                 "external_urls": {"spotify": f"https://open.spotify.com/playlist/{pid}"}, "images": []}
     with ortam(gecerli_token()) as (s, _):
-        s.ekle("GET", "/search", Yanit(200, {"playlists": {"items": [pl("A"), None, pl("B")]}}))
+        sozlu = {**pl("Z"), "name": "sad songs to sleep"}                         # sung songs: not offered
+        s.ekle("GET", "/search", Yanit(200, {"playlists": {"items": [pl("A"), None, sozlu, pl("B")]}}))
         s.ekle("GET", "/search", Yanit(200, {"playlists": {"items": [pl("B"), pl("C")]}}))
         s.ekle("GET", "/playlists/A", Yanit(200, {"followers": {"total": 500}}))
         s.ekle("GET", "/playlists/B", Yanit(404, {"error": {"status": 404, "message": "Not found"}}))
         s.ekle("GET", "/playlists/C", Yanit(200, {"followers": {"total": 90000}}))
-        out = spotify.populer_listeler(["sleep", "deep sleep"])
-        assert [o["id"] for o in out] == ["C", "A", "B"] and out[2]["takipci"] is None and out[0]["parca_sayisi"] == 120
+        v = spotify.populer_listeler(["sleep", "deep sleep"])
+        out = v["listeler"]
+        assert v["gizlenen"] == 1 and [o["id"] for o in out] == ["C", "A", "B"] and out[2]["takipci"] is None and out[0]["parca_sayisi"] == 120
         ara = [kw["params"] for _, u, kw in s.cagrilar if "/search" in u]
         assert [p["type"] for p in ara] == ["playlist", "playlist"] and all(p["limit"] <= 10 for p in ara)
         assert s.yanitlar == []
@@ -350,6 +355,51 @@ def test_otomatik_havuz():
         secim2 = liste.Secim(2)
         spotify.otomatik_havuz(havuz, secim2)                                      # looked up already: no new call
         assert len(secim2.secilen) == 2 and len(s.cagrilar) == 4
+
+
+def test_otomatik_havuz_paralel_ve_429():
+    import liste
+    def u(i):
+        return f"spotify:track:{i:022d}"
+    with ortam(gecerli_token()) as (s, _):
+        havuz = liste.havuz_sirala([[u(i) for i in range(1, 41)]])
+        for i in range(1, 41):
+            s.ekle("GET", f"/tracks/{i:022d}", Yanit(200, _t(i, f"S{i}")))
+        secim = liste.Secim(30)
+        spotify.otomatik_havuz(havuz, secim)                                       # several at once, the order kept
+        assert [p["uri"] for p in secim.secilen] == [u(i) for i in range(1, 31)]
+        assert len(s.cagrilar) <= 30 + 2 * spotify.BAKIS_ISCI
+    with ortam(gecerli_token()) as (s, _), mock.patch.object(spotify.time, "sleep"):
+        havuz = liste.havuz_sirala([[u(i) for i in range(1, 9)]])
+        for i in range(1, 9):                                                      # the 5th one: the limit, for long
+            s.ekle("GET", f"/tracks/{i:022d}", Yanit(429, {}, {"Retry-After": "3600"}) if i == 5 else Yanit(200, _t(i, f"S{i}")))
+        secim = liste.Secim(8)
+        try:
+            spotify.otomatik_havuz(havuz, secim)
+            assert False
+        except spotify.SpotifyHata as e:
+            assert e.durum == 429
+        assert [p["uri"] for p in secim.secilen] == [u(i) for i in range(1, 5)]   # the ones before it are kept
+
+
+def test_otomatik_sozlu_ve_kullanilmis():
+    import liste
+    def u(i):
+        return f"spotify:track:{i:022d}"
+    with ortam(gecerli_token()) as (s, _):
+        sozlu = {**_t(2, "Drake"), "explicit": True}
+        feat = {**_t(3, "Y"), "name": "Song (feat. Z)"}
+        s.ekle("GET", "/search", Yanit(200, {"tracks": {"items": [_t(1, "A"), sozlu, feat, _t(4, "B")]}}))
+        secim = liste.Secim(2)
+        spotify.otomatik_arama(['genre:"sleep"'], secim)
+        assert [p["uri"] for p in secim.secilen] == [u(1), u(4)] and secim.atlanan["sozlu"] == 2
+    with ortam(gecerli_token()) as (s, _):
+        havuz = liste.havuz_sirala([[u(1), u(2), u(3), u(4)]])
+        for i in (3, 4, 1):                                                        # new ones first, then a used one
+            s.ekle("GET", f"/tracks/{i:022d}", Yanit(200, _t(i, f"S{i}")))
+        secim = liste.Secim(3, kullanilmis=[u(1), u(2)])
+        spotify.otomatik_havuz(havuz, secim)
+        assert [p["uri"] for p in secim.secilen] == [u(3), u(4), u(1)] and secim.yeniden == 1 and s.yanitlar == []
 
 
 if __name__ == "__main__":

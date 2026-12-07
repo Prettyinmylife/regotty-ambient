@@ -13,7 +13,8 @@ her zaman aynı parçayı verir (gerçek eklentilerin bıraktığı çok küçü
 - AI izi kontrolü: AI müzik dedektörlerinin aradığı "decoder tarağı" testi
 - Yayın paketi: FLAC, MP3, 3000×3000 özgün kapak ve RouteNote formu alan alan; hiçbir yere göndermez
 - **Playlist Studio:** kendi Spotify hesabında, tanınmış parçaların arasına yayındaki kendi parçalarını kurallarla
-  yerleştiren ("sandviç") listeler kurar. Giriş PKCE ile; depoda ve ayarlarda hiçbir sır yok
+  yerleştiren ("sandviç") listeler kurar: her tür (uyku, ambient, beyaz gürültü …) ayrı liste, 20–200 şarkı. Giriş
+  PKCE ile; depoda ve ayarlarda hiçbir sır yok
 - Tarayıcı arayüzü (altı sekme: Panel, Atölye, Kütüphane, Playlist Studio, Yayın, Ayarlar) ve komut satırı
 
 ## Tarzlar
@@ -155,7 +156,10 @@ listeye yapıştırabilirsin. Bu düğme bağlanmadan da çalışır.
 
 ### Sandviç kuralları
 
-- Kendi parçalarının payı %5–25 arası seçilir (varsayılan %12). Gerçekleşen pay sayaçta görünür.
+- **Liste uzunluğu** 20–200 şarkı arası seçilir (varsayılan 200). Liste bu uzunluğa tanınmış parçalarla tamamlanır;
+  fazla tanınmış parça sondan kesilir, kilitli olanlar kalır.
+- Kendi parçalarının payı %5–25 arası seçilir (varsayılan %12) ve en çok bu kadar olur: yayında yeterli parçan yoksa
+  pay düşer. Gerçekleşen pay sayaçta görünür.
 - İlk 3 ve son 2 parça tanınmış parçadır. İki kendi parçan arasında en az 5 tanınmış parça olur. Aynı sanatçı arka
   arkaya gelmez, bir parça iki kez girmez. Bu sayılar Studio'dan değiştirilebilir.
 - Kendi parçaların liste boyunca eşit aralıklı yerleşir, tohumla biraz kayar. **Yeniden karıştır** yeni bir tohum seçer;
@@ -165,21 +169,39 @@ listeye yapıştırabilirsin. Bu düğme bağlanmadan da çalışır.
 - Oran, kurallara sığabilecekten fazla kendi parçası isterse ya da yayında yeterli parçan yoksa Studio bunu açıkça yazar.
   Kuralı bozan satırlar şeritte işaretlenir.
 
+### Tür sekmeleri
+
+Studio'da her tür ayrı bir liste: **Uyku, Ambient, Beyaz gürültü, Sakin piyano, Yağmur, Meditasyon, Odak**. Her türün
+taslağı ayrı saklanır; sekme değiştirmek ötekini bozmaz. Yayındaki parçalarından o türe uyanlar işaretli gelir, ötekiler
+elle eklenebilir.
+
 ### Otomatik doldur
 
 Spotify'ın Şubat 2026 kurallarıyla, geliştirici modundaki uygulamalar dinlenme sayısı ya da popülerlik bilgisi alamıyor ve
 başkasının listesindeki parçaları okuyamıyor (yalnızca listenin adını, sahibini ve takipçi sayısını). Bu yüzden iki yol
 var:
 
-- **Spotify aramasından:** temaya uyan birkaç aramanın üst sıralarından doldurur. Hızlıdır, ama gelenler her zaman hit
-  değildir.
-- **Popüler listelerden:** Studio temaya uyan listeleri takipçi sayısına göre sıralar. Bir listeyi Spotify uygulamasında
+- **Spotify aramasından:** yalnızca Spotify'ın tür etiketiyle arar (ör. `genre:"sleep"`, `genre:"white noise"`). Düz
+  kelimeyle arama ("sleep") sözlü pop şarkıları getirdiği için kullanılmaz. Hızlıdır, ama gelenler her zaman hit değildir.
+- **Popüler listelerden:** Studio türe uyan listeleri takipçi sayısına göre sıralar. Adı sözlü bir liste gösteren
+  listeler ("songs", "sad", "rap", "pop", "hits", "slowed", "remix" …) gösterilmez. Bir listeyi Spotify uygulamasında
   açıp `Ctrl+A`, `Ctrl+C` ile kopyalar, havuza yapıştırırsın; birden çok liste eklenebilir. Seçimde birden çok listede
   geçen parçalar önce gelir, sonra listede üstte olanlar.
 
-İki yolda da senin parçaların ve sanatçı adların, zaten eklenmiş parçalar ve aynı kaydın başka sürümleri alınmaz;
-sanatçı başına en çok 2 parça, 1 dakikadan kısa parça yok. Kaç parça gerektiği oran ve kurallardan hesaplanır (ör.
-yayında 4 parça ve %12 için 29 tanınmış parça). Tema, yayındaki parçalarının tarzından seçilir; değiştirilebilir.
+İki yolda da:
+
+- Senin parçaların ve sanatçı adların, zaten eklenmiş parçalar ve aynı kaydın başka sürümleri alınmaz; sanatçı başına en
+  çok 2 parça, 1 dakikadan kısa parça yok.
+- **Sözlü görünen parça alınmaz:** Spotify'da "explicit" işaretli olanlar ve adında `feat.`, `ft.`, `(with …)`, `lyrics`,
+  `slowed`, `sped up`, `commentary`, `interview` geçenler. Spotify artık tür ya da "enstrümantal mı" bilgisi vermediği için
+  bu bir tahmindir. Kaçan olursa listede **sözlü?** işareti, **sözlü görüneni çıkar** düğmesi ve satırdaki **engelle**
+  düğmesi var. Engellenen sanatçı bir daha hiçbir türde alınmaz; engel Studio'dan kaldırılabilir.
+- **Listeler arasında tekrar yok:** Spotify'a gönderdiğin (ya da URI listesini kopyaladığın) listelerin tanınmış
+  parçaları ve öteki türlerin taslakları önce atlanır. Yeni parça kalmayınca eski parçalar yeniden kullanılır ve Studio
+  kaç tanesinin tekrar olduğunu yazar.
+- Kaç parça gerektiği liste uzunluğundan hesaplanır (ör. 200 şarkı ve yayında 4 parça için 196 tanınmış parça).
+
+Kurulan listelerin kaydı ve engellenen sanatçılar `cikti/_studio.json` içinde tutulur.
 
 ### Ad, açıklama, kapak
 
@@ -244,14 +266,14 @@ Ortam değişkenleriyle ya da depo kökünde bir `ayarlar.json` ile değiştiril
 python tests/hepsi.py     # bütün testler; pytest, ses kaydı ya da Spotify hesabı gerekmez
 ```
 
-Son çalıştırma: **47 test geçti, 0 kaldı.**
+Son çalıştırma: **56 test geçti, 0 kaldı.**
 
 | Dosya | Test | Neyi doğrular |
 |---|---|---|
 | `tests/test_desenler.py` | 6 | Yeni melodi yazıcıları, notalar düzeyinde: aynı tohum aynı parça, nota aralığı, akor uyumu, sakinlik, çeşitlilik, faz kayması, Euclid deseni |
-| `tests/test_liste.py` | 17 | Sandviç kuralları 400 rastgele durumda (baş / son koruması, en az aralık, aynı sanatçı yok, tekrar yok, oran), kilitler, eşit aralık, aynı tohum aynı sıra, yasak kelimeler, kapak boyutu, yayın durumları; otomatik doldurma: hedef sayı, havuz sıralaması, seçim kuralları, tema tahmini |
-| `tests/test_spotify.py` | 17 | `requests` taklit edilir, gerçek Spotify'a gidilmez: PKCE (RFC 7636 örneği), giriş, anahtar yenileme, 401'de bir kez yenileyip yeniden deneme, 429'da `Retry-After` kadar bekleme, 403 mesajı, 100'erli ekleme, kapak yükleme, popüler liste arama, aramadan ve havuzdan doldurma |
-| `tests/test_sunucu.py` | 7 | Arayüz sunucusu geçici klasörlerde, gerçek HTTP ile: uç noktalar, Spotify yönlendirmeleri, liste kurma, yayın durumları, otomatik doldurma (429'da bulunanlar korunur) |
+| `tests/test_liste.py` | 22 | Sandviç kuralları 400 rastgele durumda (baş / son koruması, en az aralık, aynı sanatçı yok, tekrar yok, oran), kilitler, eşit aralık, aynı tohum aynı sıra, liste uzunluğu ve kesme sırası, yasak kelimeler, kapak boyutu, yayın durumları; otomatik doldurma: hedef sayı, havuz sıralaması, seçim kuralları, tema tahmini, sözlü parça ve liste adı süzgeci, engelli sanatçı, kullanılmış parçanın sona kalması, Studio kaydı |
+| `tests/test_spotify.py` | 19 | `requests` taklit edilir, gerçek Spotify'a gidilmez: PKCE (RFC 7636 örneği), giriş, anahtar yenileme, 401'de bir kez yenileyip yeniden deneme, 429'da `Retry-After` kadar bekleme, 403 mesajı, 100'erli ekleme, kapak yükleme, popüler liste arama (sözlü adlı listeler gizlenir), aramadan ve havuzdan doldurma, paralel bakış ve 429, sözlü ve kullanılmış parçaların atlanması |
+| `tests/test_sunucu.py` | 9 | Arayüz sunucusu geçici klasörlerde, gerçek HTTP ile: uç noktalar, Spotify yönlendirmeleri, liste kurma, yayın durumları, otomatik doldurma (429'da bulunanlar korunur), liste uzunluğu, kurulan listelerin kaydı, sanatçı engeli ve tekrarın sona kalması |
 
 Testlerin dışında elle ölçülüp doğrulananlar:
 

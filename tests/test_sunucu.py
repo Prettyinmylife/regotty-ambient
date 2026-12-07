@@ -213,6 +213,53 @@ def test_otomatik_doldur():
         assert k == 200 and [p["uri"] for p in v["parcalar"]] == [u(3)] and any("bulunanlar eklendi" in n for n in v["notlar"])
 
 
+def test_sandwich_uzunluk():
+    with sunucu_ac() as (port, _):
+        tan = [{"uri": f"spotify:track:{i:022d}", "ad": f"T{i}", "sanatcilar": [f"A{i % 7}"]} for i in range(230)]
+        kendi = [{"uri": f"spotify:track:{'k' * 21}{i}", "ad": f"K{i}", "sanatcilar": ["Me"]} for i in range(4)]
+        k, v, _ = iste(port, "POST", "/api/ambient/liste/sandwich", {"kendi": kendi, "taninmis": tan, "oran": 0.12,
+                                                                     "uzunluk": 200, "tohum": 2})
+        assert k == 200 and len(v["sira"]) == 200 and v["istatistik"]["kendi"] == 4 and v["ihlaller"] == []
+        assert v["istatistik"]["hedef_taninmis"] == 196 and v["istatistik"]["kesilen_taninmis"] == 34
+        k, v, _ = iste(port, "POST", "/api/ambient/liste/sandwich", {"kendi": kendi, "taninmis": tan, "uzunluk": "x"})
+        assert k == 400
+
+
+def test_kayit_engel_ve_tekrar():
+    def u(i):
+        return f"spotify:track:{i:022d}"
+    with sunucu_ac() as (port, _):
+        iste(port, "POST", "/api/ambient/yayin", {"no": 1, "spotify": LINK})
+        k, v, _ = iste(port, "GET", "/api/ambient/liste/kendi")
+        assert v["kendi"][0]["tema"] == "piyano"
+        k, v, _ = iste(port, "GET", "/api/ambient/liste/gecmis")
+        assert k == 200 and v == {"listeler": [], "kullanilan": 0, "engelli": []}
+        k, v, _ = iste(port, "POST", "/api/ambient/liste/kaydet", {"ad": "Deep Sleep · Soft Piano", "tema": "uyku",
+                                                                   "uris": [u(3), LINK]})       # mine is not counted
+        assert k == 200 and v["kullanilan"] == 1 and v["listeler"][0]["parca"] == 1 and v["listeler"][0]["tema"] == "uyku"
+        k, v, _ = iste(port, "POST", "/api/ambient/liste/engelle", {"sanatci": "Drake"})
+        assert k == 200 and v["engelli"] == ["Drake"]
+        govde = {"kaynak": "havuz", "tema": "uyku", "adet": 3, "mevcut": [{"uri": u(4)}],
+                 "listeler": [[u(1), LINK, u(2), u(3)], [u(3), u(4)]]}
+        k, v, _ = iste(port, "POST", "/api/ambient/liste/otomatik", govde)       # u(3): in another playlist, so last
+        assert k == 200 and [p["uri"] for p in v["parcalar"]] == [u(1), u(2), u(3)]
+        assert any("yeniden kullanıldı" in n for n in v["notlar"])
+        govde["digerTaslaklar"] = [u(1)]                                           # and one in another draft
+        k, v, _ = iste(port, "POST", "/api/ambient/liste/otomatik", {**govde, "adet": 1})
+        assert [p["uri"] for p in v["parcalar"]] == [u(2)]
+        uris = [u(i) for i in range(10, 20)]
+        with mock.patch.object(spotify, "liste_olustur", return_value={"id": "P9", "link": "L9", "eklenen": 10}):
+            k, v, _ = iste(port, "POST", "/api/ambient/liste/olustur", {"ad": "White Noise · Fan Sound", "tema": "gurultu",
+                                                                        "uris": uris})
+        assert k == 200
+        k, v, _ = iste(port, "GET", "/api/ambient/liste/gecmis")
+        assert [x["id"] for x in v["listeler"]] == ["elle:uyku:Deep Sleep · Soft Piano", "P9"] and v["kullanilan"] == 11
+        k, v, _ = iste(port, "POST", "/api/ambient/liste/engelle", {"sanatci": "drake", "kaldir": True})
+        assert v["engelli"] == []
+        k, v, _ = iste(port, "POST", "/api/ambient/liste/engelle", {"sanatci": ""})
+        assert k == 400
+
+
 if __name__ == "__main__":
     for ad, f in sorted(globals().items()):
         if ad.startswith("test_") and callable(f):

@@ -20,10 +20,12 @@ Nothing here streams, plays, follows or likes anything: it only builds your own 
 import base64
 import hashlib
 import json
+import math
 import os
 import secrets
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlencode
 
 import requests
@@ -43,6 +45,8 @@ RETRY_DENEME = 3
 EKLE_PARCA = 100
 
 _kilit = threading.Lock()
+_token_kilit = threading.Lock()                                                    # one refresh at a time
+BAKIS_ISCI = 4                                                                     # track look-ups at once (auto fill)
 _bekleyen = {}                                                                     # state -> (verifier, redirect, time)
 
 
@@ -193,7 +197,12 @@ def geri_donus(code, state, hata=None):
 
 
 def token(zorla_yenile=False):
-    """a valid access token: the stored one, refreshed a minute before it runs out"""
+    """a valid access token: the stored one, refreshed a minute before it runs out (one thread at a time)"""
+    with _token_kilit:
+        return _token(zorla_yenile)
+
+
+def _token(zorla_yenile):
     t = _token_oku()
     if not t or not t.get("access_token"):
         raise GirisGerekli("Spotify'a bağlı değilsin: Ayarlar > Spotify'a bağlan")
@@ -281,7 +290,7 @@ def parca_ozet(t):
     al = t.get("album") or {}
     gorsel = sorted(al.get("images") or [], key=lambda g: g.get("width") or 0)
     return {"uri": t.get("uri"), "ad": t.get("name"), "sanatcilar": [a.get("name") for a in t.get("artists") or []],
-            "album": al.get("name"), "sure_ms": t.get("duration_ms"),
+            "album": al.get("name"), "sure_ms": t.get("duration_ms"), "explicit": bool(t.get("explicit")),
             "gorsel": (next((g for g in gorsel if (g.get("width") or 0) >= 60), gorsel[-1]) if gorsel else {}).get("url"),
             "link": (t.get("external_urls") or {}).get("spotify")}
 
@@ -325,14 +334,19 @@ def coz(link):
 def populer_listeler(sorgular, n=12):
     """playlists for a theme, most followed first: searched, then each one's follower count (Get Playlist still gives
     the name, owner and followers of a playlist you don't own -- not its tracks; those you copy in the Spotify app).
-    A playlist Spotify will not show (its own editorial ones, for a new app) keeps its place with followers unknown"""
-    out, gorulen = [], set()
+    One whose name says it holds sung songs ("sad songs", "rap", ...) is left out. A playlist Spotify will not show
+    (its own editorial ones, for a new app) keeps its place with followers unknown -> {"listeler", "gizlenen"}"""
+    import liste
+    out, gorulen, gizlenen = [], set(), 0
     for q in sorgular:
         for pl in ara_sayfa(q, tur="playlist"):
             pid = pl.get("id")
             if not pid or pid in gorulen:
                 continue
             gorulen.add(pid)
+            if not liste.liste_uygun(pl.get("name")):
+                gizlenen += 1
+                continue
             sahip = pl.get("owner") or {}
             gorsel = sorted(pl.get("images") or [], key=lambda g: g.get("width") or 0)
             out.append({"id": pid, "ad": pl.get("name"), "sahip": sahip.get("display_name") or sahip.get("id"),
@@ -350,12 +364,15 @@ def populer_listeler(sorgular, n=12):
             if e.durum in (401, 429) or isinstance(e, GirisGerekli):
                 raise
     out.sort(key=lambda o: (o["takipci"] is None, -(o["takipci"] or 0)))
-    return out
+    return {"listeler": out, "gizlenen": gizlenen}
 
 
-def otomatik_arama(sorgular, secim, sayfa_sinir=6):
+def otomatik_arama(sorgular, secim, sayfa_sinir=None):
     """fills `secim` (liste.Secim) from Spotify's search: a page of each of the theme's queries in turn, then the next
-    page of each, until it is full -> the number of calls"""
+    page of each, until it is full -> the number of calls. Pages: enough for the count asked (about two tracks taken
+    from a page of ten), at most 40 a query"""
+    if sayfa_sinir is None:
+        sayfa_sinir = min(40, max(6, math.ceil(secim.adet / (2 * max(1, len(sorgular)))) + 2))
     cagri, biten = 0, set()
     for sayfa in range(sayfa_sinir):
         for q in sorgular:
@@ -374,25 +391,49 @@ def otomatik_arama(sorgular, secim, sayfa_sinir=6):
     return cagri
 
 
-def otomatik_havuz(havuz, secim, bakis_siniri=None):
+def _bak(uri):
+    try:
+        return coz(uri), None
+    except SpotifyHata as e:
+        return None, e
+
+
+def otomatik_havuz(havuz, secim, bakis_siniri=None, isci=BAKIS_ISCI):
     """fills `secim` from a pool, best first (liste.havuz_sirala): each track looked up (its artist and length; once a
-    session) until it is full -> the number of tracks looked at"""
-    sinir = bakis_siniri or max(60, secim.adet * 4)
-    bakilan = 0
-    for h in havuz:
-        if secim.dolu or bakilan >= sinir:
-            break
-        if secim.elenir(h["uri"]):
-            secim.dene({"uri": h["uri"]})                                         # counted as left out
-            continue
-        bakilan += 1
-        try:
-            p = coz(h["uri"])
-        except SpotifyHata as e:
-            if e.durum in (401, 429) or isinstance(e, GirisGerekli):
-                raise
-            continue                                                               # gone from Spotify: skipped
-        secim.dene({**p, "kac": h.get("kac")})
+    session; a few at once, there being no call for many tracks any more) and tried in the pool's order until it is
+    full; the tracks already in your other playlists only when the new ones run out -> the number looked at.
+    A sign-in or rate-limit error stops it after the ones before it are tried"""
+    sinir = bakis_siniri or secim.adet * 2 + 40
+    yeni = [h for h in havuz if not secim.kullanilmis_mi(h["uri"])]
+    eski = [h for h in havuz if secim.kullanilmis_mi(h["uri"])]
+    bakilan = _havuz_gecis(yeni, secim, sinir, isci)
+    if not secim.dolu and eski:
+        secim.tekrar_serbest = True
+        bakilan += _havuz_gecis(eski, secim, max(0, sinir - bakilan) + len(eski), isci)
+    return bakilan
+
+
+def _havuz_gecis(havuz, secim, sinir, isci):
+    bakilan, i = 0, 0
+    with ThreadPoolExecutor(max_workers=max(1, isci)) as ex:
+        while i < len(havuz) and not secim.dolu and bakilan < sinir:
+            parti = []                                     # the next few to look up, in order; no more than still wanted
+            istenen = max(1, min(max(1, isci) * 2, secim.adet - len(secim.secilen)))
+            while i < len(havuz) and len(parti) < istenen and bakilan + len(parti) < sinir:
+                h = havuz[i]
+                i += 1
+                if secim.elenir(h["uri"]):
+                    secim.dene({"uri": h["uri"]})                                 # counted as left out
+                else:
+                    parti.append(h)
+            sonuclar = list(ex.map(lambda h: _bak(h["uri"]), parti))
+            bakilan += len(parti)
+            for h, (p, hata) in zip(parti, sonuclar):
+                if hata is not None:
+                    if hata.durum in (401, 429) or isinstance(hata, GirisGerekli):
+                        raise hata
+                    continue                                                       # gone from Spotify: skipped
+                secim.dene({**p, "kac": h.get("kac")})
     return bakilan
 
 

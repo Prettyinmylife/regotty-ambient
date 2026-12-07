@@ -34,6 +34,7 @@ for _p in (HERE, HERE / "yayin"):
 import ayarlar  # noqa: E402
 
 ORAN_MIN, ORAN_MAX = 0.05, 0.25
+UZUNLUK_MIN, UZUNLUK_MAX = 10, 200                                                 # a playlist's length, in tracks
 AD_SINIR, ACIKLAMA_SINIR = 80, 300
 KAPAK_SINIR = 256 * 1024                                                           # Spotify: base64 payload <= 256 KB
 
@@ -262,10 +263,31 @@ def istatistik(sira, oran=None):
             "hedef_oran": oran, "sure_dk": round(sure / 60000, 1) if sure else None}
 
 
-def sandwich(kendi, taninmis, oran=0.12, min_aralik=5, bas_koru=3, son_koru=2, tohum=None, kilitli=()):
+def _yerlesen(F, kendi_sayisi, oran, min_aralik, bas_koru, son_koru):
+    """how many of your tracks the sandwich places among F well-known ones (no locks)"""
+    k_hedef = int(math.floor(oran * F / (1 - oran) + 0.5))
+    return max(0, min(k_hedef, kendi_sayisi, kendi_sigar(F, min_aralik, bas_koru, son_koru)))
+
+
+def uzunluk_plani(uzunluk, kendi_sayisi, oran=0.12, min_aralik=5, bas_koru=3, son_koru=2):
+    """a playlist of `uzunluk` tracks: how many well-known ones it needs, and how many of yours go among them ->
+    (F, k) with F + k = uzunluk (one less when one more of yours would go past it). `oran` is then the most your
+    tracks can be: with few of them out, all go in and their share is smaller"""
+    L = max(0, int(uzunluk))
+    oran = min(max(float(oran), ORAN_MIN), ORAN_MAX)
+    for F in range(L, -1, -1):                                                     # F + k grows with F: the largest fit
+        k = _yerlesen(F, max(0, int(kendi_sayisi)), oran, max(1, int(min_aralik)), max(0, int(bas_koru)),
+                      max(0, int(son_koru)))
+        if F + k <= L:
+            return F, k
+    return 0, 0
+
+
+def sandwich(kendi, taninmis, oran=0.12, min_aralik=5, bas_koru=3, son_koru=2, tohum=None, kilitli=(), uzunluk=None):
     """the order: every well-known track (in the order given, moved only to keep one artist from playing twice in a
     row), your tracks among them by the rules above -> {"sira", "istatistik", "uyarilar", "ihlaller", "tohum"}.
-    Each track is a dict with "uri" (and "ad", "sanatcilar" / "sanatci", "sure_ms" if known)."""
+    Each track is a dict with "uri" (and "ad", "sanatcilar" / "sanatci", "sure_ms" if known). With `uzunluk` the
+    playlist is that long: the well-known tracks past what it needs are left out from the end (locked ones stay)."""
     uyarilar = []
     try:
         oran = float(oran)
@@ -292,6 +314,20 @@ def sandwich(kendi, taninmis, oran=0.12, min_aralik=5, bas_koru=3, son_koru=2, t
 
     kendi = temizle(kendi, "kendi", ())
     taninmis = temizle(taninmis, "taninmis", {p["uri"] for p in kendi})
+    f_uzunluk, kesilen = None, 0
+    if uzunluk is not None:
+        uzunluk = min(max(int(uzunluk), UZUNLUK_MIN), UZUNLUK_MAX)
+        f_uzunluk, _ = uzunluk_plani(uzunluk, len(kendi), oran, min_aralik, bas_koru, son_koru)
+        if len(taninmis) > f_uzunluk:
+            kilitli_uri = {uri_normalize(u) or u for u in _kilit_listesi(kilitli).values()}
+            tut = {p["uri"] for p in taninmis if p["uri"] in kilitli_uri}
+            for p in taninmis:
+                if len(tut) >= f_uzunluk:
+                    break
+                tut.add(p["uri"])
+            kesilen = len(taninmis) - len(tut)
+            taninmis = [p for p in taninmis if p["uri"] in tut]
+            uyarilar.append(f"Liste {uzunluk} parça: sondaki {kesilen} tanınmış parça listeye girmedi")
     tohum = tohum_al(tohum, kendi, taninmis)
     rng = np.random.default_rng(tohum)
     F = len(taninmis)
@@ -367,14 +403,17 @@ def sandwich(kendi, taninmis, oran=0.12, min_aralik=5, bas_koru=3, son_koru=2, t
     elif tasma:
         uyarilar.append(f"{tasma} kendi parçan sığmadı: {F} tanınmış parçayla en çok {k_sigar} kendi parça yerleşir "
                         f"(başta {bas_koru}, sonda {son_koru}, araya en az {min_aralik} tanınmış). Tanınmış parça ekle ya da oranı düşür.")
-    if eksik:
+    if f_uzunluk is not None and F < f_uzunluk:          # a length chosen: the ratio is then only the most yours can be
+        uyarilar.append(f"Liste {uzunluk} şarkı olacak: {f_uzunluk - F} tanınmış şarkı eksik (Otomatik doldur)")
+    elif eksik and f_uzunluk is None:
         uyarilar.append(f"%{oran * 100:.0f} oran için {k_hedef} kendi parça gerekiyor; yayında olan {len(kendi)} tane var")
     if kendi and k == 0 and F >= bas_koru + son_koru:
         uyarilar.append("Bu oranla hiç kendi parça yerleşmedi: daha çok tanınmış parça ekle ya da oranı artır")
     ist = istatistik(sira, oran)
     ist.update({"istenen_kendi": k_hedef, "yerlesen_kendi": k, "sigan_en_cok": k_sigar, "tasma": tasma, "eksik": eksik,
-                "kullanilmayan_kendi": len(kendi) - k,
-                "hedef_taninmis": hedef_taninmis(len(kendi), oran, min_aralik, bas_koru, son_koru)})
+                "kullanilmayan_kendi": len(kendi) - k, "uzunluk": uzunluk, "kesilen_taninmis": kesilen,
+                "hedef_taninmis": f_uzunluk if f_uzunluk is not None
+                else hedef_taninmis(len(kendi), oran, min_aralik, bas_koru, son_koru)})
     return {"sira": sira, "istatistik": ist, "uyarilar": uyarilar,
             "ihlaller": denetle(sira, min_aralik, bas_koru, son_koru), "tohum": tohum}
 
@@ -385,21 +424,45 @@ def sandwich(kendi, taninmis, oran=0.12, min_aralik=5, bas_koru=3, son_koru=2, t
 # search order; and for a pool pasted from popular playlists (copied in the Spotify app), the tracks found in more of
 # those playlists first, then the ones nearer their tops.
 OTOMATIK = {
-    "uyku": {"parca": ['genre:"sleep"', "deep sleep music", "sleep piano", "ambient sleep"],
-             "liste": ["sleep", "deep sleep", "sleep music"]},
-    "odak": {"parca": ["deep focus ambient", "focus music", "study ambient", "concentration music"],
-             "liste": ["deep focus", "focus music", "study music"]},
-    "piyano": {"parca": ["peaceful piano", "calm piano", "sleep piano", "soft piano"],
-               "liste": ["peaceful piano", "calm piano", "piano sleep"]},
-    "yagmur": {"parca": ["rain sounds", "rain sleep", "rain ambient", "thunderstorm sleep"],
-               "liste": ["rain sounds", "rain sleep", "rainy night"]},
-    "gurultu": {"parca": ["white noise", "brown noise", "pink noise", "white noise sleep"],
-                "liste": ["white noise", "brown noise", "white noise sleep"]},
-    "meditasyon": {"parca": ["meditation music", "singing bowls", "meditation ambient", "calm meditation"],
-                   "liste": ["meditation", "meditation music", "calm meditation"]},
-    "ambient": {"parca": ['genre:"ambient"', "ambient", "ambient sleep", "ambient chill"],
-                "liste": ["ambient", "ambient sleep", "ambient chill"]},
+    "uyku": {"parca": ['genre:"sleep"', 'piano genre:"sleep"', 'rain genre:"sleep"', 'ambient genre:"sleep"',
+                       'sleep genre:"new age"', 'sleep genre:"ambient"'],
+             "liste": ["sleep instrumental", "deep sleep", "sleep music", "sleep piano"]},
+    "ambient": {"parca": ['genre:"ambient"', 'piano genre:"ambient"', 'drone genre:"ambient"', 'sleep genre:"ambient"',
+                          'genre:"new age"', 'calm genre:"ambient"'],
+                "liste": ["ambient", "ambient sleep", "ambient instrumental"]},
+    "gurultu": {"parca": ['genre:"white noise"', 'brown noise genre:"white noise"', 'pink noise genre:"white noise"',
+                          'fan genre:"white noise"', 'noise genre:"sleep"', 'rain genre:"white noise"'],
+                "liste": ["white noise", "brown noise", "white noise sleep", "pink noise"]},
+    "piyano": {"parca": ['piano genre:"sleep"', 'piano genre:"neo-classical"', 'piano genre:"ambient"',
+                         'piano genre:"new age"', 'calm piano genre:"sleep"', 'soft piano genre:"neo-classical"'],
+               "liste": ["peaceful piano", "calm piano", "sleep piano", "piano instrumental"]},
+    "yagmur": {"parca": ['rain genre:"sleep"', 'rain genre:"white noise"', 'rain genre:"ambient"', 'thunder genre:"sleep"',
+                         'rain genre:"new age"', 'storm genre:"white noise"'],
+               "liste": ["rain sounds", "rain sleep", "thunderstorm sounds"]},
+    "meditasyon": {"parca": ['meditation genre:"new age"', 'meditation genre:"ambient"', 'singing bowl genre:"new age"',
+                             'meditation genre:"sleep"', 'zen genre:"new age"', 'healing genre:"new age"'],
+                   "liste": ["meditation music", "meditation", "singing bowls"]},
+    "odak": {"parca": ['focus genre:"ambient"', 'study genre:"ambient"', 'piano genre:"neo-classical"',
+                       'focus genre:"new age"', 'concentration genre:"ambient"', 'deep focus genre:"ambient"'],
+             "liste": ["deep focus", "focus instrumental", "study instrumental"]},
 }
+# a playlist whose name says it holds sung songs is not offered as a source
+LISTE_SOZLU = re.compile(r"\b(songs?|şarkı\w*|sarki\w*|sad|rap|r&b|rnb|pop|hits?|trap|lyrics?|slowed|sped\s*up|"
+                         r"türkçe|turkce|vocals?|remix\w*|karaoke)\b", re.I)
+_SOZLU_AD = re.compile(r"\b(feat\.?|ft\.|featuring)\s|\(with\s|\blyrics?\b|\bsped\s*up\b|\bslowed\b|\bcommentary\b|\binterview\b", re.I)
+
+
+def liste_uygun(ad):
+    """a playlist name fit to take tracks from: nothing in it that says it holds sung songs"""
+    return not LISTE_SOZLU.search(str(ad or ""))
+
+
+def sozlu_mu(p):
+    """a track that is most likely sung: marked explicit, or "feat." / "ft." / "(with" / "lyrics" / sped up / slowed
+    in its name. Spotify gives apps no genres or "instrumentalness" any more, so this is a guess"""
+    return bool(p.get("explicit")) or bool(_SOZLU_AD.search(str(p.get("ad") or "")))
+
+
 _TARZ_TEMA = (("gürültü", "gurultu"), ("uyku", "uyku"), ("gece arpı", "uyku"), ("piyano", "piyano"),
               ("meditasyon", "meditasyon"), ("lo-fi", "odak"))
 
@@ -457,23 +520,29 @@ def _ad_anahtari(p):
 
 class Secim:
     """the auto fill's picks, tried one by one in the order found: none of yours (track or artist), none already on
-    the list, the same recording once (also when it is out on another release: same name and artist), at most
-    `sanatci_sinir` tracks per artist (counting the ones already on the list), none shorter than `min_sure_ms`"""
+    the list, none by an artist you blocked, none that looks sung, the same recording once (also when it is out on
+    another release: same name and artist), at most `sanatci_sinir` tracks per artist (counting the ones already on
+    the list), none shorter than `min_sure_ms`. A track already in one of your other playlists (`kullanilmis`) is put
+    aside, and taken only by `yedekten_doldur` -- when nothing new is left"""
 
-    def __init__(self, adet, kendi=(), kendi_sanatcilar=(), mevcut=(), sanatci_sinir=2, min_sure_ms=60_000):
+    def __init__(self, adet, kendi=(), kendi_sanatcilar=(), mevcut=(), sanatci_sinir=2, min_sure_ms=60_000,
+                 kullanilmis=(), engelli=()):
         self.adet = max(0, int(adet))
         self.sanatci_sinir = max(1, int(sanatci_sinir))
         self.min_sure_ms = int(min_sure_ms or 0)
-        self.secilen, self.atlanan = [], Counter()
+        self.secilen, self.atlanan, self.yedek = [], Counter(), []
+        self.tekrar_serbest, self.yeniden = False, 0
 
         def urileri(liste_):
             return {uri_normalize(p.get("uri") if isinstance(p, dict) else p) for p in liste_} - {None}
         self._kendi_uri = urileri(kendi)
         self._uri = urileri(mevcut)
+        self._kullanilmis = urileri(kullanilmis) - self._uri - self._kendi_uri
         self._kendi_sanatci = {str(a).strip().casefold() for a in kendi_sanatcilar if str(a).strip()}
         for p in kendi:
             if isinstance(p, dict):
                 self._kendi_sanatci |= _sanatcilar(p)
+        self._engelli = {str(a).strip().casefold() for a in engelli if str(a).strip()}
         self._sayac = Counter(a for p in mevcut if isinstance(p, dict) for a in _sanatcilar(p))
         self._adlar = {k for k in (_ad_anahtari(p) for p in mevcut if isinstance(p, dict)) if k}
 
@@ -486,8 +555,11 @@ class Secim:
         u = uri_normalize(uri)
         return u is None or u in self._uri or u in self._kendi_uri
 
+    def kullanilmis_mi(self, uri):
+        return uri_normalize(uri) in self._kullanilmis
+
     def dene(self, p):
-        """one track (a dict with "uri" and, if known, "ad", "sanatcilar", "sure_ms") -> taken or not"""
+        """one track (a dict with "uri" and, if known, "ad", "sanatcilar", "sure_ms", "explicit") -> taken or not"""
         if self.dolu:
             return False
         u = uri_normalize(p.get("uri"))
@@ -497,12 +569,19 @@ class Secim:
             neden = "kendi"
         elif u is None or u in self._uri:
             neden = "tekrar"
+        elif s & self._engelli:
+            neden = "engelli"
+        elif sozlu_mu(p):
+            neden = "sozlu"
         elif p.get("sure_ms") and p["sure_ms"] < self.min_sure_ms:
             neden = "kisa"
         elif _ad_anahtari(p) in self._adlar:
             neden = "tekrar"
         elif any(self._sayac[a] >= self.sanatci_sinir for a in s):
             neden = "sanatci"
+        elif u in self._kullanilmis and not self.tekrar_serbest:
+            neden = "kullanildi"
+            self.yedek.append(p)
         if neden:
             self.atlanan[neden] += 1
             return False
@@ -510,14 +589,29 @@ class Secim:
         if _ad_anahtari(p):
             self._adlar.add(_ad_anahtari(p))
         self._sayac.update(s)
+        self.yeniden += u in self._kullanilmis
         self.secilen.append({**p, "uri": u, "tur": "taninmis", "kilitli": False})
         return True
+
+    def yedekten_doldur(self):
+        """nothing new left: the tracks put aside for being in your other playlists, in the order found"""
+        self.tekrar_serbest = True
+        yedek, self.yedek = self.yedek, []
+        for p in yedek:
+            if self.dolu:
+                break
+            self.dene(p)
 
     def notlar(self):
         """what was left out, in Turkish"""
         ad = {"tekrar": "zaten listede ya da aynı kayıt", "kendi": "senin parçan / sanatçın",
-              "kisa": "1 dakikadan kısa", "sanatci": f"sanatçı başına {self.sanatci_sinir} sınırı"}
-        return [f"{n} parça atlandı: {ad[k]}" for k, n in self.atlanan.most_common() if n]
+              "engelli": "engellediğin sanatçı", "sozlu": "sözlü görünüyor (explicit, feat., slowed…)",
+              "kisa": "1 dakikadan kısa", "sanatci": f"sanatçı başına {self.sanatci_sinir} sınırı",
+              "kullanildi": "başka bir listende kullanılmış"}
+        out = [f"{n} parça atlandı: {ad[k]}" for k, n in self.atlanan.most_common() if n]
+        if self.yeniden:
+            out.append(f"Yeterince yeni parça kalmadı: {self.yeniden} parça başka listelerinden yeniden kullanıldı")
+        return out
 
 
 # ---- an honest name and description ------------------------------------------------------------------------------
@@ -686,6 +780,56 @@ def yayin_yaz(v):
     gecici = f.with_suffix(".json.tmp")
     gecici.write_text(json.dumps(v, ensure_ascii=False, indent=1), encoding="utf-8")
     gecici.replace(f)
+
+
+def studio_dosyasi():
+    return ayarlar.CIKTI / "_studio.json"
+
+
+def studio_oku():
+    """{"listeler": [{"id", "ad", "tema", "link", "tarih", "taninmis": [uri]}], "engelli": [artist]}"""
+    try:
+        v = json.loads(studio_dosyasi().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        v = {}
+    v = v if isinstance(v, dict) else {}
+    return {"listeler": [x for x in v.get("listeler") or [] if isinstance(x, dict)],
+            "engelli": [str(a) for a in v.get("engelli") or [] if str(a).strip()]}
+
+
+def studio_yaz(v):
+    f = studio_dosyasi()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    gecici = f.with_suffix(".json.tmp")
+    gecici.write_text(json.dumps(v, ensure_ascii=False, indent=1), encoding="utf-8")
+    gecici.replace(f)
+
+
+def liste_kaydet(kimlik, ad, tema, link, taninmis):
+    """a playlist built in your account: its well-known tracks are kept out of the next ones while new ones last"""
+    v = studio_oku()
+    v["listeler"] = [x for x in v["listeler"] if x.get("id") != kimlik] + [{
+        "id": kimlik, "ad": ad, "tema": tema, "link": link, "tarih": _simdi(),
+        "taninmis": [u for u in (uri_normalize(x) for x in taninmis) if u]}]
+    studio_yaz(v)
+    return v
+
+
+def kullanilmis_uriler():
+    """every well-known track in a playlist the Studio built -> {uri: in how many}"""
+    return Counter(u for x in studio_oku()["listeler"] for u in set(x.get("taninmis") or []))
+
+
+def engelle(sanatci, kaldir=False):
+    """block an artist from the auto fill (or let them back) -> the blocked list"""
+    v = studio_oku()
+    ad = str(sanatci or "").strip()
+    if not ad:
+        return v["engelli"]
+    kalan = [a for a in v["engelli"] if a.casefold() != ad.casefold()]
+    v["engelli"] = kalan if kaldir else kalan + [ad]
+    studio_yaz(v)
+    return v["engelli"]
 
 
 def _simdi():
