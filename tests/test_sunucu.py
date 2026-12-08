@@ -283,6 +283,23 @@ def test_kayit_engel_ve_tekrar():
         assert k == 400
 
 
+def test_zincirle_doldur():
+    with sunucu_ac() as (port, _):
+        govde = {"kaynak": "zincir", "tema": "uyku", "adet": 3}
+        k, v, _ = iste(port, "POST", "/api/ambient/liste/otomatik", govde)
+        assert k == 400 and "başlangıç" in v["error"]
+
+        def zincir(baslangic, secim, tohum, her, en_cok, uygun):
+            assert baslangic == "Calmly" and her == 2 and secim.sanatci_sinir == 2
+            assert not uygun("Drake") and not uygun("Brown Noise Lab") and uygun("Brainy")   # singers / noise kept out
+            for i, s in enumerate(("Calmly", "Calmly", "Brainy")):
+                secim.dene({"uri": f"spotify:track:{i:022d}", "ad": f"P{i}", "sanatcilar": [s], "sure_ms": 200_000})
+            return ["Calmly", "Brainy"]
+        with mock.patch.object(spotify, "otomatik_zincir", side_effect=zincir):
+            k, v, _ = iste(port, "POST", "/api/ambient/liste/otomatik", {**govde, "baslangic": " Calmly ", "herSanatci": 2})
+        assert k == 200 and len(v["parcalar"]) == 3 and any(n.startswith("Zincir (2 sanatçı): Calmly → Brainy") for n in v["notlar"])
+
+
 def test_otoyayin_uclari():
     import otoyayin
     with sunucu_ac() as (port, d), mock.patch.object(otoyayin, "AYAR_DOSYA", d / "ayarlar.json"), \

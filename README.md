@@ -185,8 +185,20 @@ elle eklenebilir.
 ### Otomatik doldur
 
 Spotify'ın Şubat 2026 kurallarıyla, geliştirici modundaki uygulamalar dinlenme sayısı ya da popülerlik bilgisi alamıyor ve
-başkasının listesindeki parçaları okuyamıyor (yalnızca listenin adını, sahibini ve takipçi sayısını). Bu yüzden iki yol
+başkasının listesindeki parçaları okuyamıyor (yalnızca listenin adını, sahibini ve takipçi sayısını). Bu yüzden üç yol
 var:
+
+- **Sanatçı zincirinden:** bir sanatçıdan başlar (ad ya da Spotify sanatçı linki, ör. "Calmly"):
+  1. Albümlerinden rastgele birkaç şarkı alır (her sanatçıdan kaç tane alınacağı seçilir, varsayılan 4).
+  2. Sonra aynı plak şirketindeki ya da onunla parça yapan, daha önce uğranmamış başka bir sanatçıya geçer; ondan da
+     alır, öyle devam eder.
+  3. Bir sanatçıdan yeni bir yere çıkılamıyorsa, görülmüş ama uğranmamış bir sanatçıdan sürer.
+
+  Her doldurmada yol yeniden çizilir. Aynı başlangıçtan iki zincir 40'ar şarkıda ortak şarkı vermedi (denendi).
+  Spotify yeni uygulamalara "Fans also like" (benzer sanatçılar: 403), en popüler parçalar (403) ve öneriler (404)
+  vermiyor; bu yüzden benzerlik plak şirketinden kurulur. Örneğin Calmly'nin şirketi Ambie: Brainy, Elizabeth Mor…
+  Sözlü şarkıcılar, engellediğin sanatçılar ve adında başka türün kelimesi geçenler zincire girmez. Zincir notlarda
+  yazılır (Calmly → Alys Coliere → Rose Wanders → …). 40 şarkı yaklaşık 70 okuma isteği ve yarım dakika sürer.
 
 - **Spotify aramasından:** yalnızca Spotify'ın tür etiketiyle arar (ör. `genre:"sleep"`, `genre:"white noise"`). Düz
   kelimeyle arama ("sleep") sözlü pop şarkıları getirdiği için kullanılmaz. Hızlıdır, ama gelenler her zaman hit değildir.
@@ -291,7 +303,7 @@ kendi playlist türü var; birbirine karışmaz. Sırası gelen profil için sis
    Bulduğunu "yayında" yapar. Playlist Studio o parçaları **yalnızca kendi profilinin sekmesine** koyar:
    - uyku parçası ambient listesine elle de eklenemez;
    - ambient listesine adında / sanatçısında "sleep", "lullaby", "noise" geçen tanınmış parça alınmaz;
-   - uyku listesine gürültü parçası alınmaz.
+   - uyku listesine gürültü, odak ya da çalışma (focus, study…) parçası alınmaz.
 
 **Sıra:** günde en çok 1 albüm; bir profil `aralik` günde bir (varsayılan 3). Böylece her gün sırayla bir profil
 gider: uyku, ambient, beyaz gürültü, uyku… En uzun bekleyen önce gider.
@@ -396,14 +408,14 @@ Ortam değişkenleriyle ya da depo kökünde bir `ayarlar.json` ile değiştiril
 python tests/hepsi.py     # bütün testler; pytest, ses kaydı ya da Spotify hesabı gerekmez
 ```
 
-Son çalıştırma: **71 test geçti, 0 kaldı.**
+Son çalıştırma: **73 test geçti, 0 kaldı.**
 
 | Dosya | Test | Neyi doğrular |
 |---|---|---|
 | `tests/test_desenler.py` | 6 | Yeni melodi yazıcıları, notalar düzeyinde: aynı tohum aynı parça, nota aralığı, akor uyumu, sakinlik, çeşitlilik, faz kayması, Euclid deseni |
 | `tests/test_liste.py` | 26 | Sandviç kuralları 400 rastgele durumda (baş / son koruması, en az aralık, aynı sanatçı yok, tekrar yok, oran), kilitler, eşit aralık, aynı tohum aynı sıra, liste uzunluğu ve kesme sırası, yasak kelimeler, kapak boyutu, ikonlu ve rüya kapakları (her türe ayrı ikon, her sahne ve figür, aynı tohum aynı kapak), rüya albüm kapağı (baskı / tam, kâğıt rengi, aynı tohum aynı kapak), yayın durumları; otomatik doldurma: hedef sayı, havuz sıralaması, seçim kuralları, tema tahmini, sözlü parça ve liste adı süzgeci, engelli sanatçı, kullanılmış parçanın sona kalması, süre hedefi (önce uzun parçalar) ve kuralların sırayla gevşemesi, Studio kaydı |
-| `tests/test_spotify.py` | 20 | `requests` taklit edilir, gerçek Spotify'a gidilmez: PKCE (RFC 7636 örneği), giriş, anahtar yenileme, 401'de bir kez yenileyip yeniden deneme, 429'da `Retry-After` kadar bekleme, 403 mesajı, 100'erli ekleme, kapak yükleme, popüler liste arama (sözlü adlı listeler gizlenir), aramadan ve havuzdan doldurma, paralel bakış ve 429, sözlü ve kullanılmış parçaların atlanması, 5xx'te yalnızca okumanın yeniden denenmesi |
-| `tests/test_sunucu.py` | 10 | Arayüz sunucusu geçici klasörlerde, gerçek HTTP ile: uç noktalar, Spotify yönlendirmeleri, liste kurma, yayın durumları, otomatik doldurma (429'da ve 5xx'te bulunanlar korunur, süre hedefi), liste uzunluğu, kurulan listelerin kaydı, sanatçı engeli ve tekrarın sona kalması, otomatik yayın uçları (ayar doğrulama, hazır olmayan profil, günlük yolu) |
+| `tests/test_spotify.py` | 21 | `requests` taklit edilir, gerçek Spotify'a gidilmez: PKCE (RFC 7636 örneği), giriş, anahtar yenileme, 401'de bir kez yenileyip yeniden deneme, 429'da `Retry-After` kadar bekleme, 403 mesajı, 100'erli ekleme, kapak yükleme, popüler liste arama (sözlü adlı listeler gizlenir), aramadan ve havuzdan doldurma, paralel bakış ve 429, sözlü ve kullanılmış parçaların atlanması, 5xx'te yalnızca okumanın yeniden denenmesi, sanatçı zinciri (bir sanatçıya iki kez uğranmaz, sanatçı başına sınır, uygun olmayan sanatçı girmez, aynı tohum aynı yol, başka tohum başka yol, çıkmazda görülenden sürer) |
+| `tests/test_sunucu.py` | 11 | Arayüz sunucusu geçici klasörlerde, gerçek HTTP ile: uç noktalar, Spotify yönlendirmeleri, liste kurma, yayın durumları, otomatik doldurma (429'da ve 5xx'te bulunanlar korunur, süre hedefi), liste uzunluğu, kurulan listelerin kaydı, sanatçı engeli ve tekrarın sona kalması, otomatik yayın uçları (ayar doğrulama, hazır olmayan profil, günlük yolu), zincirle doldurma |
 | `tests/test_otoyayin.py` | 9 | Üretici, paketleyici ve RouteNote taklit edilir: albüm planı (10 farklı parça, uyku tarzı ambient'e girmez, gürültüde her tür, 2 dk altı yok), albüm adı, hangi gün hangi profil, ayarlar (aynı sanatçı iki profilde olmaz, marka adı olmaz), baştan sona bir çalışma (AI izi şüpheli parça yeniden yapılır, paket ve form, yeni profil bir kez), duran albümün aynı yerden sürmesi, Spotify'da bulunan parçanın yalnızca kendi türüne girmesi, tür dışı tanınmış parçalar, RouteNote paketinin okunması |
 
 Testlerin dışında elle ölçülüp doğrulananlar:

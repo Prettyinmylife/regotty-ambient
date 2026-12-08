@@ -40,6 +40,8 @@ interface Durum {
   kendiElle: Record<string, boolean>;             // own tracks ticked / unticked by hand (else: the ones of this theme)
   havuz: { ad: string; uris: string[] }[];        // the auto fill's pool: one entry per playlist pasted
   koru: boolean;                                  // auto fill keeps the tracks already on the list
+  zincirBaslangic: string;                        // the artist chain's first artist (a name or a Spotify artist link)
+  zincirHer: number;                              // tracks taken from each artist on the chain
 }
 const ANAHTAR = 'ambient.studio';
 const HEDEF_SURE = 8 * 60 + 40;                   // 8 h (an adult's night of sleep, 7-9 h) + 40 min, in minutes
@@ -54,7 +56,7 @@ const yeniTohum = () => Math.floor(Math.random() * 2_000_000_000) + 1;
 const ilkDurum = (): Durum => ({
   taninmis: [], oran: 0.12, tohum: yeniTohum(), sira: null, tema: 'uyku', ad: '', aciklama: '',
   kapakTohum: yeniTohum(), kapakYazi: false, herkeseAcik: false, kural: { minAralik: 5, basKoru: 3, sonKoru: 2 },
-  uzunluk: 200, hedefSure: HEDEF_SURE, kapakStil: 'film', ikonYazi: true, kendiElle: {}, havuz: [], koru: true,
+  uzunluk: 200, hedefSure: HEDEF_SURE, kapakStil: 'film', ikonYazi: true, kendiElle: {}, havuz: [], koru: true, zincirBaslangic: '', zincirHer: 4,
 });
 const TEMA_SIRA = ['uyku', 'ambient', 'gurultu', 'piyano', 'yagmur', 'meditasyon', 'odak'];
 const TEMA_AD: Record<string, string> = {
@@ -242,7 +244,7 @@ function Taslak({ tema, onOzet }: { tema: string; onOzet: (t: string, n: number)
   const sureEksikDk = Math.max(0, Math.ceil((hedefMs - sureMs) / 60_000));
   // what the picks should add up to: the target, less what stays (the list as it is, or only your tracks)
   const kalanSureMs = Math.max(0, hedefMs - (d.koru ? sureMs : toplamMs(kendiAktif)));
-  const [dolduruluyor, setDolduruluyor] = useState<'arama' | 'havuz' | null>(null);
+  const [dolduruluyor, setDolduruluyor] = useState<'arama' | 'havuz' | 'zincir' | null>(null);
   const [notlar, setNotlar] = useState<string[]>([]);
   const [populer, setPopuler] = useState<PListe[] | null>(null);
   const [listelerYukleniyor, setListelerYukleniyor] = useState(false);
@@ -292,7 +294,7 @@ function Taslak({ tema, onOzet }: { tema: string; onOzet: (t: string, n: number)
     return { toplam: say.size, coklu: [...say.values()].filter((n) => n > 1).length };
   }, [d.havuz]);
 
-  const doldur = async (kaynak: 'arama' | 'havuz') => {
+  const doldur = async (kaynak: 'arama' | 'havuz' | 'zincir') => {
     if (!adet) { bildir('Liste zaten hedefte; daha çok parça için oranı düşür ya da "Eklediklerimi koru"yu kapat', 'bilgi'); return; }
     if (!d.koru && d.taninmis.length && !window.confirm('Şu anki tanınmış parçalar yenileriyle değiştirilsin mi?')) return;
     const mevcut = d.koru ? d.taninmis : [];
@@ -300,6 +302,7 @@ function Taslak({ tema, onOzet }: { tema: string; onOzet: (t: string, n: number)
     const r = await api<{ parcalar: SParca[]; notlar: string[] }>('/api/ambient/liste/otomatik', {
       kaynak, tema, adet, mevcut, listeler: kaynak === 'havuz' ? d.havuz.map((h) => h.uris) : undefined,
       digerTaslaklar: digerTaslaklar(tema), kalanSureMs,
+      ...(kaynak === 'zincir' ? { baslangic: d.zincirBaslangic.trim(), herSanatci: d.zincirHer } : {}),
     });
     setDolduruluyor(null);
     if (!r.ok) {
@@ -544,6 +547,32 @@ function Taslak({ tema, onOzet }: { tema: string; onOzet: (t: string, n: number)
           </p>
         </div>
         <div className="grid md:grid-cols-2 gap-4 items-start">
+          <div className="cam-ic p-4 flex flex-col gap-3 md:col-span-2">
+            <h3 className="text-sm font-medium flex items-center gap-2"><Link2 size={14} className="vurgu" aria-hidden /> Sanatçı zincirinden</h3>
+            <p className="text-xs soluk leading-relaxed">
+              Bir sanatçıdan başlar, ondan birkaç şarkı alır; sonra aynı plak şirketindeki ya da onunla parça yapan, daha önce uğranmamış
+              başka bir sanatçıya geçer, ondan da alır, öyle devam eder. Her doldurmada başka bir yol, başka şarkılar.
+              Spotify "Fans also like" listesini uygulamalara vermiyor; benzerlik plak şirketinden ve ortak parçalardan kurulur.
+              Sözlü şarkıcılar, engellediğin sanatçılar ve başka türün parçaları zincire girmez.
+            </p>
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="flex flex-col gap-1 flex-1 min-w-[220px]">
+                <span className="amb-etiket !mb-0">Başlangıç sanatçısı</span>
+                <input className="amb-alan" value={d.zincirBaslangic} placeholder="ör. Calmly ya da open.spotify.com/artist/…"
+                  onChange={(e) => guncelle({ zincirBaslangic: e.target.value })}
+                  onKeyDown={(e) => { if (e.key === 'Enter' && d.zincirBaslangic.trim() && spotify?.bagli && adet && !dolduruluyor) void doldur('zincir'); }} />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="amb-etiket !mb-0">Her sanatçıdan</span>
+                <input type="number" min={1} max={10} value={d.zincirHer} className="amb-alan !w-20 tabular-nums"
+                  onChange={(e) => guncelle({ zincirHer: Math.min(10, Math.max(1, Number(e.target.value) || 1)) })} />
+              </label>
+              <button className="dugme dugme-ana" disabled={!spotify?.bagli || !!dolduruluyor || !adet || !d.zincirBaslangic.trim()} onClick={() => void doldur('zincir')}>
+                {dolduruluyor === 'zincir' ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <Link2 size={14} aria-hidden />} Zincirle doldur{adet ? ` (${adet})` : ''}
+              </button>
+            </div>
+            {dolduruluyor === 'zincir' && <p className="text-[11px] cok-soluk" role="status">Sanatçıdan sanatçıya geçiliyor; 200 şarkılık bir liste birkaç dakika sürebilir.</p>}
+          </div>
           <div className="cam-ic p-4 flex flex-col gap-3">
             <h3 className="text-sm font-medium flex items-center gap-2"><Search size={14} className="vurgu" aria-hidden /> Spotify aramasından</h3>
             <p className="text-xs soluk leading-relaxed">

@@ -397,6 +397,42 @@ def test_otomatik_havuz_paralel_ve_429():
         assert [p["uri"] for p in secim.secilen] == [u(i) for i in range(1, 5)]   # the ones before it are kept
 
 
+def test_sanatci_zinciri():
+    import liste
+    # a small catalogue: labels join artists (L1: A, B, C; L2: C, D, E), C makes a track with F, Drake is on L1 too
+    etiket = {"A": "L1", "B": "L1", "C": "L2", "D": "L2", "E": "L2", "F": "L3", "Drake": "L1"}
+    uyeler = {"L1": ["A", "B", "C", "Drake"], "L2": ["C", "D", "E"], "L3": ["F"]}
+
+    def parca(s, i, ortak=None):
+        return {"uri": f"spotify:track:{s}{i:021d}"[:36], "name": f"{s} piece {i}", "duration_ms": 200_000, "explicit": False,
+                "artists": [{"id": s, "name": s}] + ([{"id": ortak, "name": ortak}] if ortak else [])}
+
+    def album_(aid):
+        s = aid[:-1]
+        return {"name": f"{s} album", "label": etiket[s], "images": [],
+                "tracks": {"items": [parca(s, i, "F" if s == "C" and i == 0 else None) for i in range(6)]}}
+    with mock.patch.object(spotify, "sanatci_bul", lambda ad: {"id": ad, "ad": ad}), \
+            mock.patch.object(spotify, "sanatci_albumleri", lambda sid: [{"id": sid + "1", "ad": "x"}]), \
+            mock.patch.object(spotify, "album", album_), \
+            mock.patch.object(spotify, "etiket_sanatcilari", lambda e, rng: [{"id": a, "ad": a} for a in uyeler.get(e, [])]):
+        yollar = set()
+        for tohum in range(6):
+            s = liste.Secim(12, sanatci_sinir=3)
+            yol = spotify.otomatik_zincir("A", s, tohum, 3, 80, lambda ad: ad != "Drake")
+            assert yol[0] == "A" and len(set(yol)) == len(yol) and "Drake" not in yol, yol   # never twice, never Drake
+            say = {}
+            for p in s.secilen:
+                say[p["sanatcilar"][0]] = say.get(p["sanatcilar"][0], 0) + 1
+            assert max(say.values()) <= 3 and len(s.secilen) == 12, say                     # a few of each
+            assert yol == spotify.otomatik_zincir("A", liste.Secim(12, sanatci_sinir=3), tohum, 3, 80,
+                                                   lambda ad: ad != "Drake")                 # the same seed, the same walk
+            yollar.add(tuple(yol))
+        assert len(yollar) > 1                                                                # another seed, another chain
+        s = liste.Secim(100, sanatci_sinir=3)
+        yol = spotify.otomatik_zincir("A", s, 1, 3, 80, lambda ad: ad != "Drake")
+        assert sorted(yol) == ["A", "B", "C", "D", "E", "F"]                                  # dead ends: on from what was seen
+
+
 def test_otomatik_sozlu_ve_kullanilmis():
     import liste
     def u(i):

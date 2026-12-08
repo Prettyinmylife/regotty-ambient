@@ -411,17 +411,24 @@ def _kendi_sanatcilar(teslimler):
 
 
 def _otomatik(g):
-    """the auto fill: well-known tracks for the theme -- from Spotify's search, or from a pool pasted from popular
-    playlists (more playlists, then nearer the top, first) -- none of yours, none already on the list"""
+    """the auto fill: well-known tracks for the theme -- from Spotify's search, from a pool pasted from popular
+    playlists (more playlists, then nearer the top, first), or along a chain of related artists from one you name
+    ("zincir": a few tracks of each, a new walk every time) -- none of yours, none already on the list"""
     kaynak = g.get("kaynak", "arama")
     tema = str(g.get("tema", "uyku"))
     if tema not in liste.OTOMATIK:
         return 400, {"error": "Bilinmeyen tema"}
-    if kaynak not in ("arama", "havuz"):
-        return 400, {"error": "Kaynak 'arama' ya da 'havuz' olmalı"}
+    if kaynak not in ("arama", "havuz", "zincir"):
+        return 400, {"error": "Kaynak 'arama', 'havuz' ya da 'zincir' olmalı"}
+    baslangic = re.sub(r"\s+", " ", str(g.get("baslangic") or "")).strip()[:200]
+    if kaynak == "zincir" and not baslangic:
+        return 400, {"error": "Zincir için bir başlangıç sanatçısı yaz (ad ya da Spotify sanatçı linki)"}
     try:
         adet = min(max(int(g.get("adet") or 0), 1), 200)
         sinir = min(max(int(g.get("sanatciSinir") or 2), 1), 10)
+        her_sanatci = min(max(int(g.get("herSanatci") or 4), 1), 10)       # the chain: tracks taken from each artist
+        if kaynak == "zincir":
+            sinir = her_sanatci
         kalan_sure = min(max(int(g.get("kalanSureMs") or 0), 0), 48 * 3_600_000)   # the time the picks should add up to
     except (TypeError, ValueError):
         return 400, {"error": "Adet ve süre sayı olmalı"}
@@ -433,7 +440,24 @@ def _otomatik(g):
                         kullanilmis=list(liste.kullanilmis_uriler()) + diger, kalan_sure_ms=kalan_sure,
                         tema_disi=liste.TEMA_DISI.get(tema))
     notlar = []
-    if kaynak == "havuz":
+    if kaynak == "zincir":
+        engelli = {a.casefold() for a in st["engelli"]} | set(liste.BILINEN_SOZLU) | \
+            {a.casefold() for a in _kendi_sanatcilar(teslimler)}
+        disi = liste.TEMA_DISI.get(tema)
+
+        def uygun(ad):                     # the chain never walks into a singer, a blocked artist, another type, you
+            return ad.casefold() not in engelli and not (disi and disi.search(ad))
+        tohum = g.get("tohum")
+        tohum = int(tohum) if str(tohum or "").isdigit() else int(time.time() * 1000)
+        kod, v = _spotify(spotify.otomatik_zincir, baslangic, secim, tohum, her_sanatci, 80, uygun)
+        if kod != 200 and not (kod in (429, 502) and (secim.secilen or secim.yedek)):
+            return kod, v
+        if kod != 200:
+            notlar.append(v["error"] + "; bulunanlar eklendi")
+        else:
+            yol = v
+            notlar.append(f"Zincir ({len(yol)} sanatçı): " + " → ".join(yol[:12]) + (" → …" if len(yol) > 12 else ""))
+    elif kaynak == "havuz":
         listeler = [x for x in (g.get("listeler") or [])[:50] if isinstance(x, (list, str))]
         havuz = liste.havuz_sirala(listeler)
         if not havuz:
@@ -461,7 +485,9 @@ def _otomatik(g):
         secim.yedekten_doldur()
     if not secim.dolu:
         notlar.append(f"{adet} parça istendi, {len(secim.secilen)} uygun parça bulundu"
-                      + ("; havuza başka bir liste ekle" if kaynak == "havuz" else "; başka bir tema dene ya da havuzdan doldur"))
+                      + ("; havuza başka bir liste ekle" if kaynak == "havuz" else
+                         "; başka bir başlangıç sanatçısı dene" if kaynak == "zincir" else
+                         "; başka bir tema dene ya da havuzdan doldur"))
     return 200, {"parcalar": secim.secilen, "notlar": notlar + secim.notlar(), "kaynak": kaynak}
 
 

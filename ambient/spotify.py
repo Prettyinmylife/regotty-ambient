@@ -443,6 +443,126 @@ def _havuz_gecis(havuz, secim, sinir, isci):
     return bakilan
 
 
+# ---- the artist chain: an artist's tracks, then a related artist's, then one related to that, and on ---------------
+# Spotify gives apps made after Nov 2024 no related artists ("Fans also like": 403), no top tracks (403) and no
+# recommendations (404). What it does give: an artist's albums, an album (its tracks and its LABEL), and search by
+# label. So "related" here is what can be seen: artists on the same label (a functional-music label keeps one sound:
+# Ambie -> Calmly, Brainy, Elizabeth Mor, ...) and the artists an artist makes tracks with.
+ZINCIR_ETIKET_YOK = {"", "independent", "self-released", "self released", "none"}
+_albumler, _sanatci_albumleri = {}, {}
+
+
+def sanatci_bul(ad_ya_da_link):
+    """an artist from a name, an open.spotify.com/artist link or a spotify:artist URI -> {"id", "ad"}"""
+    import re as _re
+    s = str(ad_ya_da_link or "").strip()
+    m = _re.search(r"(?:open\.spotify\.com/(?:intl-[a-z-]+/)?artist/|spotify:artist:)([0-9A-Za-z]{22})", s)
+    if m:
+        a = istek("GET", f"/artists/{m.group(1)}")
+        return {"id": a["id"], "ad": a.get("name") or s}
+    if not s:
+        raise SpotifyHata("Başlangıç sanatçısı gerekli (ad ya da Spotify sanatçı linki)", 400)
+    adaylar = ara_sayfa(f'artist:"{s}"', tur="artist", limit=10) or ara_sayfa(s, tur="artist", limit=10)
+    if not adaylar:
+        raise SpotifyHata(f"Spotify'da '{s}' adlı sanatçı bulunamadı", 404)
+    a = next((x for x in adaylar if (x.get("name") or "").casefold() == s.casefold()), adaylar[0])
+    return {"id": a["id"], "ad": a.get("name") or s}
+
+
+def sanatci_albumleri(sid):
+    """an artist's own albums and singles (the first page, once a session) -> [{"id", "ad"}]"""
+    if sid not in _sanatci_albumleri:
+        j = istek("GET", f"/artists/{sid}/albums", params={"include_groups": "album,single", "limit": 10})
+        _sanatci_albumleri[sid] = [{"id": a["id"], "ad": a.get("name")} for a in j.get("items") or [] if a and a.get("id")]
+    return _sanatci_albumleri[sid]
+
+
+def album(aid):
+    """an album with its tracks and its label (once a session)"""
+    if aid not in _albumler:
+        _albumler[aid] = istek("GET", f"/albums/{aid}")
+    return _albumler[aid]
+
+
+def album_parcalari(a):
+    """an album's tracks as the page shows tracks (with the album's name and picture)"""
+    out = []
+    for t in (a.get("tracks") or {}).get("items") or []:
+        if t and t.get("uri"):
+            out.append(_sakla(parca_ozet({**t, "album": {"name": a.get("name"), "images": a.get("images") or []}})))
+    return out
+
+
+def etiket_sanatcilari(etiket, rng):
+    """artists with albums on a label: a page of a label search, at a random place in it -> [{"id", "ad"}]"""
+    if str(etiket or "").strip().casefold() in ZINCIR_ETIKET_YOK:
+        return []
+    ilk = istek("GET", "/search", params={"q": f'label:"{etiket}"', "type": "album", "limit": ARAMA_SAYFA, "offset": 0})
+    toplam = min(int((ilk.get("albums") or {}).get("total") or 0), 1000)
+    j = ilk
+    if toplam > ARAMA_SAYFA:
+        j = istek("GET", "/search", params={"q": f'label:"{etiket}"', "type": "album", "limit": ARAMA_SAYFA,
+                                            "offset": int(rng.integers(0, toplam - ARAMA_SAYFA + 1))})
+    out = {}
+    for a in (j.get("albums") or {}).get("items") or []:
+        for x in (a or {}).get("artists") or []:
+            if x.get("id") and x.get("name") and x["name"].casefold() != "various artists":
+                out[x["id"]] = {"id": x["id"], "ad": x["name"]}
+    return list(out.values())
+
+
+def otomatik_zincir(baslangic, secim, tohum, her_sanatci=4, en_cok_sanatci=80, uygun=None):
+    """fills `secim` (liste.Secim) along a chain of artists: from `baslangic`, `her_sanatci` tracks of each (from one
+    or two of its albums, picked at random), then on to an artist on the same label or one it makes tracks with --
+    never one already visited; when an artist leads nowhere new, on from any artist seen but not visited yet.
+    `uygun(name)` -> False keeps an artist out of the chain (sung, blocked, another type). The seed picks the walk:
+    another seed, another chain -> the path (artist names)"""
+    import numpy as _np
+    rng = _np.random.default_rng(int(tohum) % (2 ** 32))
+    uygun = uygun or (lambda ad: True)
+    bas = sanatci_bul(baslangic)
+    yol, gorulen, bekleyen = [], {bas["id"]}, []
+    simdi = bas
+    while simdi and not secim.dolu and len(yol) < en_cok_sanatci:
+        yol.append(simdi["ad"])
+        albumler = sanatci_albumleri(simdi["id"])
+        secilen = [albumler[i] for i in rng.permutation(len(albumler))[:2]] if albumler else []
+        parcalar, etiketler, ortaklar = [], set(), {}
+        for a in secilen:
+            d = album(a["id"])
+            parcalar += album_parcalari(d)
+            if d.get("label"):
+                etiketler.add(d["label"])
+            for t in (d.get("tracks") or {}).get("items") or []:
+                for x in (t or {}).get("artists") or []:
+                    if x.get("id") and x["id"] != simdi["id"]:
+                        ortaklar[x["id"]] = {"id": x["id"], "ad": x.get("name") or ""}
+        alinan = 0
+        for i in rng.permutation(len(parcalar)):
+            if alinan >= her_sanatci or secim.dolu:
+                break
+            p = parcalar[int(i)]
+            if simdi["ad"].casefold() in {s.casefold() for s in p.get("sanatcilar") or []} and secim.dene(p):
+                alinan += 1
+        komsu = list(ortaklar.values())
+        for e in etiketler:
+            komsu += etiket_sanatcilari(e, rng)
+        yeni = []
+        for k in komsu:
+            if k["id"] not in gorulen and uygun(k["ad"]):
+                gorulen.add(k["id"])
+                yeni.append(k)
+        bekleyen += yeni
+        if yeni:
+            simdi = yeni[int(rng.integers(len(yeni)))]
+            bekleyen.remove(simdi)
+        elif bekleyen:
+            simdi = bekleyen.pop(int(rng.integers(len(bekleyen))))
+        else:
+            simdi = None
+    return yol
+
+
 LIMIT_403 = ("Spotify playlist oluşturmayı reddetti (403). Uygulaman Geliştirme Modu'nda: uygulama sahibinin Premium "
              "hesabı olmalı ve hesabın Dashboard > User Management'ta ekli olmalı (en çok 5 kullanıcı). Bu arada "
              "\"URI listesini kopyala\" ile sırayı Spotify masaüstü uygulamasında yeni bir listeye yapıştırabilirsin.")

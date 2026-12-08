@@ -215,6 +215,9 @@ def test_tema_disi():
     assert [s.dene(p) for p in adaylar] == [False, False, False, True] and s.atlanan["tema_disi"] == 3
     u = liste.Secim(5, tema_disi=liste.TEMA_DISI["uyku"])
     assert not u.dene(adaylar[2]) and u.dene(adaylar[0])                      # sleep takes sleep, not noise
+    for ad in ("Focus Flow", "Studying", "Deep Concentration", "Morning Energy"):  # ... and no focus / study track
+        assert liste.TEMA_DISI["uyku"].search(ad), ad
+    assert not liste.TEMA_DISI["uyku"].search("Drift Into Your Dreams")
     assert liste.TEMA_DISI.get("gurultu") is None
 
 

@@ -523,10 +523,11 @@ def parca_tema(p):
 
 
 # words that put a well-known track in another type (its name or an artist's): an ambient playlist takes no sleep or
-# noise track, a sleep one no noise -- the three stay apart
+# noise track, a sleep one no noise and no focus / study track -- the types stay apart
 TEMA_DISI = {
     "ambient": re.compile(r"\b(sleep\w*|lullab\w*|bedtime|insomnia|white noise|brown noise|pink noise|noise)\b", re.I),
-    "uyku": re.compile(r"\b(white noise|brown noise|pink noise|fan noise|static)\b", re.I),
+    "uyku": re.compile(r"\b(white noise|brown noise|pink noise|fan noise|static|focus\w*|study|studying|"
+                       r"concentrat\w*|productiv\w*|workout|energy|energi\w*)\b", re.I),
 }
 
 
