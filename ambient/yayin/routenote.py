@@ -155,6 +155,12 @@ def isaretle(s, secici, zorunlu=True):
     return tikla(s, secici, zorunlu)
 
 
+def bas(el):
+    """a save button pressed; the next page is waited for by the caller (RouteNote can take over a minute to save a
+    10-track page, longer than Playwright's own 30 s wait after a click -- 08.12, the track details)"""
+    el.click(no_wait_after=True)
+
+
 def doldur(s, secici, deger):
     if s.locator(secici).count() == 0:
         raise Dur(f"RouteNote sayfasında beklenen alan yok ({secici}); sayfa değişmiş olabilir.")
@@ -181,7 +187,7 @@ def ayni_ad_penceresi(s) -> bool:
     return False
 
 
-def kaydet_bekle(s, once, sure=8.0):
+def kaydet_bekle(s, once, sure=90.0):
     t0 = time.time()
     while time.time() - t0 < sure:
         if ayni_ad_penceresi(s):
@@ -274,7 +280,7 @@ def yeni(s, P):
                   "bir sonraki çalışmada kaldığı yerden devam eder.")
     sayfa_kaydet(s, P.D, "yeni_once")
     doldur(s, "input[name='edit_album_info_release']", P.y["ad"])
-    s.locator("[name='album_save']").first.click()
+    bas(s.locator("[name='album_save']").first)
     for _ in range(80):
         if re.search(r"edit_?album/\d+", s.url):
             break
@@ -375,7 +381,7 @@ def bilgi_kaydet(s, P):
         doldur(s, "#edit_album_first_contributor", P.y["ana_sanatci"])              # Producer: the artist
         s.locator("#edit_album_first_contributor").press("Tab"); s.wait_for_timeout(500)
     once = s.url
-    s.locator("input[name='album_save']").first.click()
+    bas(s.locator("input[name='album_save']").first)
     kaydet_bekle(s, once)
     yuklen(s)
     ayni_ad_penceresi(s)
@@ -476,7 +482,7 @@ def parcalar_kaydet(s, P):
     if f"addaudiomp3/form/{P.album}" not in s.url:
         git(s, f"/rn/addaudiomp3/form/{P.album}")
     once = s.url
-    s.locator("#edit-submit").first.click()
+    bas(s.locator("#edit-submit").first)
     for _ in range(120):
         s.wait_for_timeout(1000)
         if s.url != once:
@@ -564,8 +570,8 @@ def meta(s, P):
 
 def meta_kaydet(s, P):
     once = s.url
-    (gorunen(s, "#edit-submit") or s.locator("#edit-submit").first).click()
-    for _ in range(90):
+    bas(gorunen(s, "#edit-submit") or s.locator("#edit-submit").first)
+    for _ in range(240):
         s.wait_for_timeout(1000)
         if s.url != once:
             break
@@ -601,7 +607,7 @@ def onay(s, P):
     if "confirm_upload" not in s.url:
         git(s, f"/rn/confirm_upload/form/{P.album}")
     once = s.url
-    (gorunen(s, "#edit-Im-Finished") or s.locator("#edit-Im-Finished").first).click()
+    bas(gorunen(s, "#edit-Im-Finished") or s.locator("#edit-Im-Finished").first)
     kaydet_bekle(s, once)
     yuklen(s)
     sayfa_kaydet(s, P.D, "onay_sonra")
@@ -625,7 +631,7 @@ def kapak(s, P):
         raise Dur("RouteNote kapağı kabul etmedi: " + " ".join(hata))
     sayfa_kaydet(s, P.D, "kapak_dolu")
     once = s.url
-    (gorunen(s, "#addart_savbtn") or s.locator("#addart_savbtn").first).click()
+    bas(gorunen(s, "#addart_savbtn") or s.locator("#addart_savbtn").first)
     kaydet_bekle(s, once)
     yuklen(s)
     sayfa_kaydet(s, P.D, "kapak_sonra")
@@ -641,7 +647,7 @@ def magaza(s, P):
     yaz("BILGI YouTube Content ID kapalı; bütün mağazalar ve ülkeler açık")
     sayfa_kaydet(s, P.D, "magaza_dolu")
     once = s.url
-    s.locator("#album_save").first.click()
+    bas(s.locator("#album_save").first)
     kaydet_bekle(s, once)
     yuklen(s)
     sayfa_kaydet(s, P.D, "magaza_sonra")
