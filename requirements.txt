@@ -9,3 +9,4 @@ pedalboard>=0.9.8
 mido>=1.3
 requests>=2.31
 Pillow>=10.1
+playwright>=1.48   # only the automatic release (Otomatik yayın): drives RouteNote in your Chrome window, no browser download

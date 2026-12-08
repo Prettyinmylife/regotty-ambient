@@ -32,6 +32,13 @@ Playlist Studio (liste.py, spotify.py; sandwich, names and cover work without Sp
   GET  /api/ambient/liste/kapak       ?ad=&tohum=&yazi=&stil=film|ikon|manzara&tema= -> the cover (640x640 JPEG)
   GET  /api/ambient/yayin             each piece's release state (<output>/_yayin.json) and this week's uploads
   POST /api/ambient/yayin             {no, durum?, spotify?} -> a state set / a Spotify link pasted
+  GET  /api/ambient/otoyayin          the automatic release: settings, profiles, albums, the next days, the scheduler
+  POST /api/ambient/otoyayin/ayar     {besteci, etiket, aralik, saat, gonder, profiller} -> saved (ayarlar.json)
+  POST /api/ambient/otoyayin/baslat   {profil?} -> a run in the background (with a profile: its album now)
+  POST /api/ambient/otoyayin/yeniden  {id} -> an album that stopped three times tried again
+  POST /api/ambient/otoyayin/routenote {islem: ac|durum} -> RouteNote's Chrome window opened / logged in?
+  POST /api/ambient/otoyayin/zamanlayici {acik} -> the hourly Windows task made / removed
+  GET  /api/ambient/otoyayin/log      ?id= -> the end of an album's log
 Jobs are kept in .gecici/isler/isler.json; a job's stage is the last line of its log.
 """
 import json
@@ -50,6 +57,8 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 import ayarlar
 import liste
+import otoyayin
+import profil
 import spotify
 
 WEB = ayarlar.KOK / "web" / "dist"
@@ -421,7 +430,8 @@ def _otomatik(g):
     diger = [u for u in (g.get("digerTaslaklar") or [])[:5000] if isinstance(u, str)]   # your other drafts
     secim = liste.Secim(adet, kendi=liste.kendi_yayinda(teslimler), kendi_sanatcilar=_kendi_sanatcilar(teslimler),
                         mevcut=_parcalar(g.get("mevcut")), sanatci_sinir=sinir, engelli=st["engelli"],
-                        kullanilmis=list(liste.kullanilmis_uriler()) + diger, kalan_sure_ms=kalan_sure)
+                        kullanilmis=list(liste.kullanilmis_uriler()) + diger, kalan_sure_ms=kalan_sure,
+                        tema_disi=liste.TEMA_DISI.get(tema))
     notlar = []
     if kaynak == "havuz":
         listeler = [x for x in (g.get("listeler") or [])[:50] if isinstance(x, (list, str))]
@@ -557,6 +567,106 @@ def _elle_kaydet(g):
         return 400, {"error": "Listede parça yok"}
     _kaydet(f"elle:{tema}:{ad}", ad, tema, None, uris)
     return _gecmis()
+
+
+# ---- the automatic release ----------------------------------------------------------------------------------------
+_oto_surec = {}
+
+
+def _oto_gorunum():
+    a = otoyayin.ayar_oku()
+    v = otoyayin.durum_oku()
+    bugun = __import__("datetime").date.today()
+    return 200, {
+        "ayar": a,
+        "profiller": {k: {"ad": p["ad"], "tema": p["tema"], "tur": list(p["tur"]), "dakika": list(p["dakika"]),
+                          "tarzlar": [profil.TARZ_AD.get(t, t) for t in p["tarzlar"]],
+                          "dogalar": [profil.DOGA_AD.get(d, d) for d in p.get("dogalar") or []], "eksik": otoyayin.eksikler(a, k)}
+                      for k, p in profil.PROFILLER.items()},
+        "albumler": [{k: x.get(k) for k in ("id", "profil", "ad", "sanatci", "tarih", "durum", "mesaj", "link", "deneme",
+                                            "gonderildi", "guncelleme")}
+                     | {"parcalar": [{"no": p.get("no"), "baslik": p.get("baslik"), "tarz": p["tarz"], "doga": p.get("doga"),
+                                      "dakika": p["dakika"]} for p in x.get("plan", [])]}
+                     for x in reversed(v["albumler"][-30:])],
+        "siradaki": [{"tarih": d, "profil": k} for d, k in
+                     profil.sonraki_tarihler(v["albumler"], otoyayin.aktifler(a), bugun, a["aralik"])],
+        "calisiyor": bool(otoyayin.calisiyor()),
+        "zamanlayici": otoyayin.zamanlayici_durum(),
+        "parcaSayisi": profil.PARCA_SAYISI,
+    }
+
+
+def _oto_ayar(g):
+    a, hata = otoyayin.ayar_dogrula(g if isinstance(g, dict) else {})
+    if hata:
+        return 400, {"error": "; ".join(hata)}
+    try:
+        otoyayin.ayar_yaz(a)
+    except ValueError as e:
+        return 400, {"error": str(e)}
+    return _oto_gorunum()
+
+
+def _oto_baslat(g):
+    k = g.get("profil")
+    if k is not None and k not in profil.PROFILLER:
+        return 400, {"error": "Bilinmeyen profil"}
+    if otoyayin.calisiyor():
+        return 409, {"error": "Otomatik yayın şu an çalışıyor"}
+    if k:
+        eksik = otoyayin.eksikler(otoyayin.ayar_oku(), k)
+        if eksik:
+            return 400, {"error": f"{profil.PROFILLER[k]['ad']}: " + ", ".join(eksik)}
+    arg = [sys.executable, "-m", "ambient", "otomatik"] + (["--profil", k, "--simdi"] if k else [])
+    ayarlar.GECICI.mkdir(parents=True, exist_ok=True)
+    cikis = open(ayarlar.GECICI / "otoyayin_son.log", "w", encoding="utf-8")
+    ek = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" \
+        else {"start_new_session": True}
+    p = subprocess.Popen(arg, cwd=str(ayarlar.KOK), stdout=cikis, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                         env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}, **ek)
+    _oto_surec["son"] = p
+    threading.Thread(target=lambda: (p.wait(), cikis.close()), daemon=True).start()
+    return 200, {"basladi": True}
+
+
+def _oto_yeniden(g):
+    v = otoyayin.durum_oku()
+    x = next((a for a in v["albumler"] if a["id"] == g.get("id")), None)
+    if not x:
+        return 404, {"error": "Albüm yok"}
+    x["deneme"] = 0
+    otoyayin.durum_yaz(v)
+    return _oto_baslat({})
+
+
+def _oto_routenote(g):
+    islem = g.get("islem")
+    yol = str(ayarlar.KOK / "ambient" / "yayin" / "routenote.py")
+    if islem not in ("ac", "durum"):
+        return 400, {"error": "islem: ac ya da durum"}
+    p = subprocess.run([sys.executable, yol, "baslat" if islem == "ac" else "durum"], cwd=str(ayarlar.KOK),
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90,
+                       env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
+    son = (p.stdout.strip().splitlines() or [""])[-1]
+    if islem == "ac":
+        return (200, {"durum": "acildi"}) if p.returncode == 0 else (502, {"error": son or "Chrome açılamadı"})
+    return 200, {"durum": son if son in ("GIRIS VAR", "GIRIS YOK", "CHROME YOK") else "BILINMIYOR", "ayrinti": son}
+
+
+def _oto_zamanlayici(g):
+    try:
+        return 200, (otoyayin.zamanlayici_kur() if g.get("acik") else otoyayin.zamanlayici_kaldir())
+    except RuntimeError as e:
+        return 400, {"error": str(e)}
+
+
+def _oto_log(kimlik):
+    if not re.fullmatch(r"[\w-]{1,60}", kimlik or ""):
+        return 400, {"error": "Geçersiz albüm"}
+    f = otoyayin.log_dir() / f"{kimlik}.log"
+    if not f.exists():
+        return 200, {"satirlar": []}
+    return 200, {"satirlar": f.read_text(encoding="utf-8", errors="replace").splitlines()[-200:]}
 
 
 def _gecmis():
@@ -717,7 +827,7 @@ class Isleyici(BaseHTTPRequestHandler):
                 return self._yonlendir("/#/ayarlar?spotify=hata&mesaj=" + quote(e.mesaj))
             return self._yonlendir("/#/ayarlar?spotify=bagli")
         if yol == "/api/ambient/liste/kendi":
-            kendi = [{**p, "tema": liste.tema_tahmin([p])} for p in liste.kendi_yayinda(_teslimler())]
+            kendi = [{**p, "tema": liste.parca_tema(p)} for p in liste.kendi_yayinda(_teslimler())]
             return self._json(200, {"kendi": kendi, "tema": liste.tema_tahmin(kendi)})
         if yol == "/api/ambient/liste/gecmis":
             return self._json(*_gecmis())
@@ -730,6 +840,10 @@ class Isleyici(BaseHTTPRequestHandler):
             return self._bayt(veri, "image/jpeg")
         if yol == "/api/ambient/yayin":
             return self._json(*_yayin_al())
+        if yol == "/api/ambient/otoyayin":
+            return self._json(*_oto_gorunum())
+        if yol == "/api/ambient/otoyayin/log":
+            return self._json(*_oto_log((q.get("id") or [""])[0]))
         if yol.startswith("/api/"):
             return self._json(404, {"error": "Yok"})
         hedef = (WEB / yol.lstrip("/")).resolve()
@@ -781,6 +895,16 @@ class Isleyici(BaseHTTPRequestHandler):
             return self._json(*_elle_kaydet(self._govde()))
         if yol == "/api/ambient/yayin":
             return self._json(*_yayin_yaz(self._govde()))
+        if yol == "/api/ambient/otoyayin/ayar":
+            return self._json(*_oto_ayar(self._govde()))
+        if yol == "/api/ambient/otoyayin/baslat":
+            return self._json(*_oto_baslat(self._govde()))
+        if yol == "/api/ambient/otoyayin/yeniden":
+            return self._json(*_oto_yeniden(self._govde()))
+        if yol == "/api/ambient/otoyayin/routenote":
+            return self._json(*_oto_routenote(self._govde()))
+        if yol == "/api/ambient/otoyayin/zamanlayici":
+            return self._json(*_oto_zamanlayici(self._govde()))
         return self._json(404, {"error": "Yok"})
 
     def do_DELETE(self):

@@ -6,8 +6,8 @@ import { api } from './ortak/api';
 // tab can do: start / stop a piece, play one, show a message, go to another tab. Polled from the local server (every
 // 3 s while a piece is being made, 20 s otherwise).
 
-export type SekmeK = 'panel' | 'atolye' | 'kutuphane' | 'studio' | 'yayin' | 'ayarlar';
-export const SEKMELER: SekmeK[] = ['panel', 'atolye', 'kutuphane', 'studio', 'yayin', 'ayarlar'];
+export type SekmeK = 'panel' | 'atolye' | 'kutuphane' | 'studio' | 'yayin' | 'otomatik' | 'ayarlar';
+export const SEKMELER: SekmeK[] = ['panel', 'atolye', 'kutuphane', 'studio', 'yayin', 'otomatik', 'ayarlar'];
 
 export interface Bildirim { id: number; mesaj: string; tur: 'iyi' | 'hata' | 'bilgi' }
 export interface Calan { dosya: string; baslik: string; no: number; sure?: number }

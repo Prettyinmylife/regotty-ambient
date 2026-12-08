@@ -514,6 +514,22 @@ def tema_tahmin(kendi):
     return say.most_common(1)[0][0] if say else None
 
 
+def parca_tema(p):
+    """an own track's playlist type: its automatic-release profile's (sleep / ambient / white noise never mix), else
+    the one its style points to"""
+    import profil
+    k = p.get("profil")
+    return profil.PROFILLER[k]["tema"] if k in profil.PROFILLER else tema_tahmin([p])
+
+
+# words that put a well-known track in another type (its name or an artist's): an ambient playlist takes no sleep or
+# noise track, a sleep one no noise -- the three stay apart
+TEMA_DISI = {
+    "ambient": re.compile(r"\b(sleep\w*|lullab\w*|bedtime|insomnia|white noise|brown noise|pink noise|noise)\b", re.I),
+    "uyku": re.compile(r"\b(white noise|brown noise|pink noise|fan noise|static)\b", re.I),
+}
+
+
 def hedef_taninmis(kendi_sayisi, oran=0.12, min_aralik=5, bas_koru=3, son_koru=2, bos=30, ust=200):
     """how many well-known tracks the sandwich wants for `kendi_sayisi` own tracks: as many as the ratio asks for
     (your tracks are `oran` of the whole), and at least what the rules need (the first / last ones, the gaps); with no
@@ -572,7 +588,8 @@ class Secim:
     GEVSEK_SIRA = ("sanatci", "kisa_hedef", "kullanildi")
 
     def __init__(self, adet, kendi=(), kendi_sanatcilar=(), mevcut=(), sanatci_sinir=2, min_sure_ms=60_000,
-                 kullanilmis=(), engelli=(), kalan_sure_ms=0, sanatci_gevsek=None):
+                 kullanilmis=(), engelli=(), kalan_sure_ms=0, sanatci_gevsek=None, tema_disi=None):
+        self.tema_disi = tema_disi                          # a pattern: names / artists of another type (TEMA_DISI)
         self.adet = max(0, int(adet))
         mevcut = list(mevcut)
         self.sanatci_sinir = max(1, int(sanatci_sinir))
@@ -641,6 +658,8 @@ class Secim:
             return "engelli", False
         if sozlu_mu(p):
             return "sozlu", False
+        if self.tema_disi is not None and any(self.tema_disi.search(str(x or "")) for x in [p.get("ad"), *s]):
+            return "tema_disi", False
         sure = p.get("sure_ms")
         if sure and sure < self.min_sure_ms:
             return "kisa", False
@@ -711,7 +730,8 @@ class Secim:
         ad = {"tekrar": "zaten listede ya da aynı kayıt", "kendi": "senin parçan / sanatçın",
               "engelli": "engellediğin sanatçı", "sozlu": "sözlü görünüyor (explicit, feat., slowed…)",
               "kisa": "1 dakikadan kısa", "sanatci": f"sanatçı başına {self.sanatci_sinir} sınırı",
-              "kisa_hedef": "süre hedefi için kısa", "kullanildi": "başka bir listende kullanılmış"}
+              "kisa_hedef": "süre hedefi için kısa", "kullanildi": "başka bir listende kullanılmış",
+              "tema_disi": "başka türün parçası (sleep / noise)"}
         out = [f"{n} parça atlandı: {ad[k]}" for k, n in self.atlanan.most_common() if n]
         if self.gevsetilen["sanatci"]:
             out.append(f"Yeni sanatçı azdı: {self.gevsetilen['sanatci']} parça için sanatçı başına sınır "
@@ -963,9 +983,10 @@ def _simdi():
     return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
 
 
-def yayin_guncelle(no, durum=None, spotify=None, sanatci=None, ad=None, sanatcilar=None):
+def yayin_guncelle(no, durum=None, spotify=None, sanatci=None, ad=None, sanatcilar=None, profil=None):
     """a track's state set: `durum` one of DURUMLAR; `spotify` a pasted link / URI ("" clears it; a valid one moves
-    the track to "yayinda"). -> (state, error or None)"""
+    the track to "yayinda"); `profil` the automatic release's profile it went out under (its playlist type).
+    -> (state, error or None)"""
     v = yayin_oku()
     r = v["parcalar"].setdefault(str(int(no)), {"durum": "uretildi", "tarihler": {}})
     r.setdefault("tarihler", {})
@@ -994,6 +1015,8 @@ def yayin_guncelle(no, durum=None, spotify=None, sanatci=None, ad=None, sanatcil
         r["ad"] = str(ad).strip()[:200]
     if sanatcilar:
         r["sanatcilar"] = [str(x)[:100] for x in sanatcilar][:10]
+    if profil:
+        r["profil"] = str(profil)[:20]
     r["guncelleme"] = _simdi()
     yayin_yaz(v)
     return r, None
@@ -1017,7 +1040,8 @@ def yayin_birlestir(teslimler, paket_klasoru=None):
         if durum == "uretildi" and t["no"] in paketli:
             durum = "paketlendi"
         out.append({**t, "durum": durum, "spotifyUri": r.get("spotify_uri"), "tarihler": r.get("tarihler", {}),
-                    "sanatci": r.get("sanatci"), "spotifyAd": r.get("ad"), "sanatcilar": r.get("sanatcilar")})
+                    "sanatci": r.get("sanatci"), "spotifyAd": r.get("ad"), "sanatcilar": r.get("sanatcilar"),
+                    "profil": r.get("profil")})
     return out
 
 
@@ -1029,7 +1053,8 @@ def kendi_yayinda(teslimler):
         if t["durum"] == "yayinda" and u:
             out.append({"uri": u, "ad": t.get("spotifyAd") or t.get("baslik"), "no": t["no"],
                         "sanatcilar": t.get("sanatcilar") or ([t["sanatci"]] if t.get("sanatci") else []),
-                        "sure_ms": int((t.get("sure") or 0) * 1000), "tarz": t.get("tarz"), "doga": t.get("doga")})
+                        "sure_ms": int((t.get("sure") or 0) * 1000), "tarz": t.get("tarz"), "doga": t.get("doga"),
+                        "profil": t.get("profil")})
     return out
 
 

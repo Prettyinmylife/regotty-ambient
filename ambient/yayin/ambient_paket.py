@@ -14,7 +14,8 @@ Several pieces (--no 47,48,49 --ad "NAME") make one release: "01 - <Title>.flac"
 release's name, the type by its tracks (1-3 Single, 4-6 EP, 7+ or over 30 min Album, as Spotify counts them) -- one
 release of a few chosen pieces rather than a string of look-alike singles.
 Refused: a piece whose AI-trace check found a decoder comb (it never should), or one with no recipe.
-Nothing here logs in or uploads: you upload the package yourself.
+Nothing here logs in or uploads: you upload the package yourself, or the automatic release
+(otoyayin.py) hands it to yayin/routenote.py, which types it into RouteNote in your own Chrome window.
     python -m ambient paket --no 3 --sanatci-adi "NAME" [--etiket LABEL] [--yil 2026]
     python -m ambient paket --no 47,48,49,50,51 --ad "RELEASE NAME" --sanatci-adi "NAME"
 """

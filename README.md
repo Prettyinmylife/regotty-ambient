@@ -15,7 +15,10 @@ her zaman aynı parçayı verir (gerçek eklentilerin bıraktığı çok küçü
 - **Playlist Studio:** kendi Spotify hesabında, tanınmış parçaların arasına yayındaki kendi parçalarını kurallarla
   yerleştiren ("sandviç") listeler kurar: her tür (uyku, ambient, beyaz gürültü …) ayrı liste, 20–200 şarkı, varsayılan en az 8 sa 40 dk. Giriş
   PKCE ile; depoda ve ayarlarda hiçbir sır yok
-- Tarayıcı arayüzü (altı sekme: Panel, Atölye, Kütüphane, Playlist Studio, Yayın, Ayarlar) ve komut satırı
+- **Otomatik yayın:** uyku, ambient ve beyaz gürültü; her biri kendi RouteNote sanatçısıyla, sırası gelince 10
+  parçalık albüm yapılıp RouteNote'a gönderilir. Spotify'a çıkınca parçalar yalnızca kendi türünün playlistlerine girer
+- Tarayıcı arayüzü (yedi sekme: Panel, Atölye, Kütüphane, Playlist Studio, Yayın, Otomatik yayın, Ayarlar) ve komut
+  satırı
 
 ## Tarzlar
 
@@ -86,7 +89,7 @@ cd regotty-ambient
 Windows'ta **`baslat.bat`**, macOS/Linux'ta `./baslat.sh`. Tarayıcıda http://127.0.0.1:8765 açılır. Spotify girişi
 `localhost` adresini kabul etmediği için sayfayı bu adresle kullan.
 
-Altı sekme var; `Alt+1` … `Alt+6` ile de geçilir:
+Yedi sekme var; `Alt+1` … `Alt+7` ile de geçilir:
 
 | Sekme | Ne var |
 |---|---|
@@ -95,6 +98,7 @@ Altı sekme var; `Alt+1` … `Alt+6` ile de geçilir:
 | **Kütüphane** | Arama ve filtreler. Her parça için **Dinle**, **WAV** / **MP3**, **Paket** (yayın paketi), **↻** (aynı tarzda yeni parça), **Sil**. Oynatıcı alt çubukta, dalga biçimiyle |
 | **Playlist Studio** | Kendi Spotify hesabında sandviç listesi kurmak; bkz. [Playlist Studio ve Spotify](#playlist-studio-ve-spotify) |
 | **Yayın** | Her parçanın yolu: üretildi → paketlendi → dağıtımcıya yüklendi → yayında. Spotify linkini buraya yapıştırınca parça "yayında" olur ve Playlist Studio'da görünür. Haftalık yükleme sayacı ve spam uyarısı |
+| **Otomatik yayın** | Üç profil (uyku, ambient, beyaz gürültü), RouteNote penceresi, zamanlayıcı, albümler ve günlükleri; bkz. [Otomatik yayın](#otomatik-yayın-routenote) |
 | **Ayarlar** | Spotify Client ID, bağlan / çıkış, sistem durumu (kütüphane, ffmpeg, eklentiler) |
 
 Bir parça kabaca kendi süresi kadar sürede hazırlanır; eklentisiz daha hızlıdır. Sayfayı kapatabilirsin, iş arkada sürer.
@@ -112,6 +116,7 @@ python -m ambient paket --no 3 --sanatci-adi "Sanatçı Adın"                  
 python -m ambient paket --no 3,4,5 --ad "EP Adı" --sanatci-adi "Sanatçı Adın"         # birkaç parça tek yayın
 python -m ambient kontrol "cikti/3 - Quiet Harbor.wav"                               # AI izi kontrolü
 python -m ambient durum
+python -m ambient otomatik --plan                                    # otomatik yayın: hangi gün hangi profil
 ```
 
 `--doga`: `yok`, `okyanus`, `yagmur`, `ruzgar`, `beyaz`, `pembe`, `kahve`, `fan` (verilmezse tarzın kendi seçimi). `--ton`: `C`, `Db`, … `B` ya da `otomatik`.
@@ -248,6 +253,84 @@ Kurulan listelerin kaydı ve engellenen sanatçılar `cikti/_studio.json` içind
 
 Parçaların yayın durumu `cikti/_yayin.json` içinde tutulur.
 
+## Otomatik yayın (RouteNote)
+
+Üç profil var: **Uyku**, **Ambient** ve **Beyaz gürültü**. Her biri RouteNote'ta ayrı bir sanatçı, kendi tarzları ve
+kendi playlist türü var; birbirine karışmaz. Sırası gelen profil için sistem şunları yapar:
+
+1. 10 yeni parça yapar (`profil.py`). Her biri profilin tarzlarından, birbirinden farklı:
+   - bir tarz albümde en çok 3 kez geçer, aynı tarz art arda gelmez;
+   - gürültü albümünde her tür (beyaz, pembe, kahverengi, fan, yağmur, okyanus, rüzgâr) biri tekrar etmeden önce
+     gelir;
+   - slowed / sped up kopya ve davullu lo-fi hiçbir albümde yok.
+
+   | Profil | Tarzlar | Parça süresi | RouteNote türü | Yayın kapağı |
+   |---|---|---|---|---|
+   | Uyku | Derin Uyku, Ninni, Faz Döngüleri, Gece Arpı, Sakin Piyano, Solo Piyano, Meditasyon | 4–8 dk | New Age / Easy Listening | rüya ya da manzara |
+   | Ambient | Uzay / Dron, Uzayda Kaybolmuş, Kristal / Kış, Sinematik, Doğa & Meditasyon, Rüya, Akan Piyano | 4–7 dk | Electronic / New Age | uzay ya da manzara |
+   | Beyaz gürültü | 7 gürültü / doğa sesi türü | 5–12 dk | New Age / Electronic | grafik |
+
+2. Albüm adını profilin kelimelerinden kendisi koyar (ör. "Pillows of the Night", "Signals of the Far Side"). Daha
+   önce kullanılmış ya da marka / iddia içeren ad seçilmez. Parça adları üreticinin kendi adlarıdır.
+3. AI izi kontrolünden geçmeyen parçayı silip yeniden yapar (en çok iki kez).
+4. Albümü paketler: FLAC, 3000×3000 özgün kapak, form (`ambient_paket.py`).
+5. RouteNote'a girer (`ambient/yayin/routenote.py`):
+   - cover hayır, söz hayır;
+   - besteci senin yasal adın, Producer sanatçı;
+   - bütün mağazalar, YouTube Content ID kapalı;
+   - **Distribute** ayarlardaki seçime göre basılır ya da taslak bırakılır.
+6. Albüm Spotify'a çıktıktan (gönderimden en az bir gün) sonra parçaları Spotify'da adı ve sanatçısıyla arar.
+   Bulduğunu "yayında" yapar. Playlist Studio o parçaları **yalnızca kendi profilinin sekmesine** koyar:
+   - uyku parçası ambient listesine elle de eklenemez;
+   - ambient listesine adında / sanatçısında "sleep", "lullaby", "noise" geçen tanınmış parça alınmaz;
+   - uyku listesine gürültü parçası alınmaz.
+
+**Sıra:** günde en çok 1 albüm; bir profil `aralik` günde bir (varsayılan 3). Böylece her gün sırayla bir profil
+gider: uyku, ambient, beyaz gürültü, uyku… En uzun bekleyen önce gider.
+
+**Kurulum (Otomatik yayın sekmesi):**
+1. **RouteNote penceresini aç**: bu araca ait ayrı bir Chrome profili açılır (`.gecici/routenote_chrome`, git'e
+   girmez). RouteNote'a bir kez kendin giriş yap (CAPTCHA senin), pencereyi açık bırak.
+2. Besteciyi (yasal adın, ad soyad) ve isteğe bağlı label'ı gir. `ayarlar.json`'da durur (git'e girmez).
+3. Her profile RouteNote sanatçı adını yaz ve profili aç. Her profil ayrı bir sanatçı olmalı. Sanatçının
+   RouteNote / Spotify profili henüz yoksa "ilk albümde yeni profil açılsın" kutusunu işaretle. İlk albümden sonra
+   kendiliğinden kapanır. Sistem yalnızca adı birebir tutan profili seçer; emin olamazsa durur.
+4. **Windows zamanlayıcısı** (`schtasks`, "regotty-ambient Otomatik Yayin") her saat penceresiz bakar:
+   - ayarlardaki saatten önce bir şey yapmaz;
+   - günün albümü bittiyse bir şey yapmaz;
+   - bilgisayar kapalıyken kaçan gün, açılınca ilk bakışta yapılır.
+
+   Sekmeden kapatılabilir.
+
+Elle: sekmedeki **Şimdi bir albüm yap ve gönder** düğmesi, ya da komut satırından:
+
+```bash
+python -m ambient otomatik                          # sırası gelen varsa: albüm yap, paketle, gönder
+python -m ambient otomatik --profil uyku --simdi    # o profilin albümü şimdi (sırası gelmemiş olsa da)
+python -m ambient otomatik --plan                   # hangi gün hangi profil
+```
+
+**Kaldığı yerden devam eder.** Her adım `cikti/_otoyayin.json`'a, albümün günlüğü `cikti/_otoyayin/`'a,
+RouteNote'ta hangi adımda kaldığı paketin `routenote_durum.json`'una yazılır. Giriş düşmüşse, pencere kapanmışsa ya
+da bir hata olmuşsa bir sonraki çalışma oradan sürer. Yarım bir albüm varken yenisi başlamaz. Üç kez duran albüm
+sekmedeki **Yeniden dene**'yi bekler.
+
+**Durduğu yerler:**
+- RouteNote'a giriş yoksa;
+- sanatçı profili belirsizse;
+- Smart Review telif / cover uyarısı verirse (taslak sana kalır);
+- bir sayfa değişmişse.
+
+Sebebini albümün satırına ve günlüğe yazar. Bot, sahte dinleme ya da başka hesap yok: yalnızca senin RouteNote
+hesabına, senin sanatçılarınla yükler.
+
+**Hız senin seçimin.** Spotify'ın spam filtresi toplu ve birbirine benzeyen "işlevsel" yüklemeleri (uyku / gürültü)
+arar. Varsayılan hız (her profil 3 günde bir, günde 1 albüm) bile Yayın sekmesinin haftalık uyarı eşiğinin üstünde.
+Hesabın ve sanatçı profillerin için risk sende; aralık sekmeden büyütülebilir.
+
+Gereken: Chrome ve Playwright (`pip install -r requirements.txt` kurar). Playwright tarayıcı indirmez, açık Chrome
+penceresine bağlanır.
+
 ## Ayarlar
 
 Ortam değişkenleriyle ya da depo kökünde bir `ayarlar.json` ile değiştirilir (`ayarlar.ornek.json`'ı kopyala):
@@ -276,6 +359,9 @@ Ortam değişkenleriyle ya da depo kökünde bir `ayarlar.json` ile değiştiril
 | `ambient/ai_izi.py` | Decoder tarağı testi (Afchar ve ark., "A Fourier Explanation of AI-music Artifacts", ISMIR 2025): z ≥ 1, tepe ≥ 5 dB ve ızgara kapsaması ≥ 0.6 ise şüphe |
 | `ambient/yayin/` | Yayın paketi ve kapak çizimi (dış görsel kullanılmaz); `film_kapak.py` ve `ikon_kapak.py` Playlist Studio'nun rüya ve ikonlu kapakları |
 | `ambient/liste.py` | Playlist Studio'nun Spotify'sız kısmı: sandviç sıralama ve denetimi, ad / açıklama denetimi, liste kapağı, yayın durumları |
+| `ambient/profil.py` | Otomatik yayının üç profili: tarzlar, albüm planı (10 farklı parça), albüm adı, hangi gün hangi profil |
+| `ambient/otoyayin.py` | Otomatik yayın: üret → paketle → RouteNote → Spotify'da bul; ayarlar, durum, kilit, Windows zamanlayıcısı |
+| `ambient/yayin/routenote.py` | RouteNote'un kendi sayfalarını kendi Chrome pencerende doldurur (Playwright), kaldığı adımdan sürer, isteniyorsa Distribute'a basar |
 | `ambient/spotify.py` | Spotify Web API istemcisi: PKCE girişi, anahtar yenileme, 429'da bekleme, liste kurma, 100'erli parça ekleme, kapak yükleme, otomatik doldurma için arama ve popüler listeler |
 | `ambient/sunucu.py` + `web/` | Arayüz: sekmeli React sayfası (`web/dist` derlenmiş hâliyle depoda) ve onu sunan küçük Python sunucusu |
 
@@ -284,7 +370,8 @@ Ortam değişkenleriyle ya da depo kökünde bir `ayarlar.json` ile değiştiril
 
 ## Yayınlarken
 
-- Paket hiçbir yere yüklemez; yüklemeyi sen yaparsın.
+- Paket kendisi hiçbir yere yüklemez. Yüklemeyi sen yaparsın ya da [Otomatik yayın](#otomatik-yayın-routenote) senin
+  RouteNote hesabına, senin açtığın pencerede yapar.
 - Yapay zekâ beyanı: üretken AI modeli kullanılmadı. Müzikli parçalarda kural tabanlı beste + gerçek kayıtlar,
   gürültü parçalarında sentezlenmiş gürültü / doğa sesi (açık DSP). Paket hangisinin geçerli olduğunu parçaya göre
   yazar. Formdaki "Ses" satırı parçanın gerçekten hangi araçlarla yapıldığını (eklenti ya da dahili eşdeğer) yazar.
@@ -301,14 +388,15 @@ Ortam değişkenleriyle ya da depo kökünde bir `ayarlar.json` ile değiştiril
 python tests/hepsi.py     # bütün testler; pytest, ses kaydı ya da Spotify hesabı gerekmez
 ```
 
-Son çalıştırma: **60 test geçti, 0 kaldı.**
+Son çalıştırma: **70 test geçti, 0 kaldı.**
 
 | Dosya | Test | Neyi doğrular |
 |---|---|---|
 | `tests/test_desenler.py` | 6 | Yeni melodi yazıcıları, notalar düzeyinde: aynı tohum aynı parça, nota aralığı, akor uyumu, sakinlik, çeşitlilik, faz kayması, Euclid deseni |
 | `tests/test_liste.py` | 25 | Sandviç kuralları 400 rastgele durumda (baş / son koruması, en az aralık, aynı sanatçı yok, tekrar yok, oran), kilitler, eşit aralık, aynı tohum aynı sıra, liste uzunluğu ve kesme sırası, yasak kelimeler, kapak boyutu, ikonlu ve rüya kapakları (her türe ayrı ikon, her sahne ve figür, aynı tohum aynı kapak), yayın durumları; otomatik doldurma: hedef sayı, havuz sıralaması, seçim kuralları, tema tahmini, sözlü parça ve liste adı süzgeci, engelli sanatçı, kullanılmış parçanın sona kalması, süre hedefi (önce uzun parçalar) ve kuralların sırayla gevşemesi, Studio kaydı |
 | `tests/test_spotify.py` | 20 | `requests` taklit edilir, gerçek Spotify'a gidilmez: PKCE (RFC 7636 örneği), giriş, anahtar yenileme, 401'de bir kez yenileyip yeniden deneme, 429'da `Retry-After` kadar bekleme, 403 mesajı, 100'erli ekleme, kapak yükleme, popüler liste arama (sözlü adlı listeler gizlenir), aramadan ve havuzdan doldurma, paralel bakış ve 429, sözlü ve kullanılmış parçaların atlanması, 5xx'te yalnızca okumanın yeniden denenmesi |
-| `tests/test_sunucu.py` | 9 | Arayüz sunucusu geçici klasörlerde, gerçek HTTP ile: uç noktalar, Spotify yönlendirmeleri, liste kurma, yayın durumları, otomatik doldurma (429'da ve 5xx'te bulunanlar korunur, süre hedefi), liste uzunluğu, kurulan listelerin kaydı, sanatçı engeli ve tekrarın sona kalması |
+| `tests/test_sunucu.py` | 10 | Arayüz sunucusu geçici klasörlerde, gerçek HTTP ile: uç noktalar, Spotify yönlendirmeleri, liste kurma, yayın durumları, otomatik doldurma (429'da ve 5xx'te bulunanlar korunur, süre hedefi), liste uzunluğu, kurulan listelerin kaydı, sanatçı engeli ve tekrarın sona kalması, otomatik yayın uçları (ayar doğrulama, hazır olmayan profil, günlük yolu) |
+| `tests/test_otoyayin.py` | 9 | Üretici, paketleyici ve RouteNote taklit edilir: albüm planı (10 farklı parça, uyku tarzı ambient'e girmez, gürültüde her tür, 2 dk altı yok), albüm adı, hangi gün hangi profil, ayarlar (aynı sanatçı iki profilde olmaz, marka adı olmaz), baştan sona bir çalışma (AI izi şüpheli parça yeniden yapılır, paket ve form, yeni profil bir kez), duran albümün aynı yerden sürmesi, Spotify'da bulunan parçanın yalnızca kendi türüne girmesi, tür dışı tanınmış parçalar, RouteNote paketinin okunması |
 
 Testlerin dışında elle ölçülüp doğrulananlar:
 
@@ -317,8 +405,13 @@ Testlerin dışında elle ölçülüp doğrulananlar:
 - **Akor uyumu testi gerçekten yakalıyor:** `beste.uydur` bilerek bozulunca `test_desenler` kalıyor.
 - **Yayın paketi:** müziksiz gürültü paketinde ve karışık pakette AI beyanı parçaya uygun; yayın kapakları eski kodla
   bayt bayt aynı.
-- **Arayüz:** altı sekme, 1440×900 ve 390×844 ekranda, dolu ve boş durumda: sayfa taşması yok, axe-core (WCAG 2 A/AA)
+- **Arayüz:** yedi sekme, 1440×900 ve 390×844 ekranda, dolu ve boş durumda: sayfa taşması yok, axe-core (WCAG 2 A/AA)
   ihlali yok. `npx tsc --noEmit` temiz.
+- **Otomatik yayın, gerçek üretici ve paketleyiciyle:** ayrı bir çıktı klasöründe 2 gürültü parçası üretildi, AI izi
+  temiz çıktı, tek yayın olarak paketlendi (FLAC, 3000×3000 kapak, form). RouteNote betiğinin okuduğu her alan
+  (besteci, (C) / (P), label, tür, dosyalar, kapak) doğru çıktı. RouteNote'un kendisine bu adımda gidilmedi: sayfa
+  seçicileri regotty-main'in ve YuE_Studio'nun canlı RouteNote sayfalarında doğrulanmış sürücülerinden alındı ve
+  6 Aralık 2026'da kaydedilmiş RouteNote sayfalarıyla karşılaştırıldı (cover = `#No3`, söz = `#No1`, türler).
 - **Yeni parçaların ölçümü** (bu makinede, gerçek eklentilerle, 3'er dakika):
 
 | Parça | Tarz | Ses yüksekliği | Gerçek tepe | Audiobox PQ / CE |

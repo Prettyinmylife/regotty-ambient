@@ -6,6 +6,8 @@
   python -m ambient paket --no 3 --sanatci-adi "AD" [--ad "YAYIN ADI" --no 3,4,5]   yayin paketi (FLAC, MP3, kapak, form)
   python -m ambient kontrol dosya.wav [...]   AI izi kontrolu (decoder taragi)
   python -m ambient durum                     kutuphane hazir mi, hangi eklentiler bulundu
+  python -m ambient otomatik [--profil uyku --simdi] [--plan]   otomatik yayin: sirasi gelen profile 10 parcalik
+                                              album uret, paketle, RouteNote'a gonder (bkz. ambient/otoyayin.py)
 
 Tarzlar: piyano (Sakin Piyano), solo (Solo Piyano), uyku (Derin Uyku), uzay (Uzay / Dron), doga (Doga & Meditasyon),
 sinema (Sinematik), kristal (Kristal / Kis), meditasyon, lofi (Lo-fi Sakin), kayip (Uzayda Kaybolmus)
@@ -61,6 +63,9 @@ def main():
             print(json.dumps({"dosya": f, **ai_izi.incele(f)}, ensure_ascii=False), flush=True)
     elif komut == "durum":
         durum()
+    elif komut == "otomatik":
+        import otoyayin
+        sys.exit(otoyayin.main(arg))
     else:
         print(__doc__)
         sys.exit(2)

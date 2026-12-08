@@ -34,7 +34,8 @@ export interface SParca {
   uri: string; ad?: string | null; sanatcilar?: string[] | null; album?: string | null; sure_ms?: number | null;
   gorsel?: string | null; link?: string | null; no?: number; tur?: 'kendi' | 'taninmis'; kilitli?: boolean;
   kac?: number;                                   // auto fill from a pool: in how many of the pasted playlists
-  explicit?: boolean; tema?: string;              // tema: an own track's playlist theme (from its style)
+  explicit?: boolean; tema?: string;              // tema: an own track's playlist theme (its profile's, else its style's)
+  profil?: string | null;                         // the automatic release's profile it went out under
 }
 
 /** the playlists built so far and the artists blocked from the auto fill */

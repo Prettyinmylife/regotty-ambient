@@ -152,10 +152,12 @@ function Taslak({ tema, onOzet }: { tema: string; onOzet: (t: string, n: number)
   useEffect(() => {
     void api<{ kendi: SParca[] }>('/api/ambient/liste/kendi').then((r) => {
       if (!r.ok) return;
-      setKendi([...r.veri.kendi].sort((a, b) => Number(b.tema === tema) - Number(a.tema === tema)));
+      // a track of an automatic-release profile only ever in its own type (sleep / ambient / noise never mix)
+      setKendi([...r.veri.kendi].filter((p) => !p.profil || p.tema === tema)
+        .sort((a, b) => Number(b.tema === tema) - Number(a.tema === tema)));
     });
   }, [yayin, tema]);
-  const kendiAcik = useCallback((p: SParca) => d.kendiElle[p.uri] ?? (p.tema === tema), [d.kendiElle, tema]);
+  const kendiAcik = useCallback((p: SParca) => (p.profil ? true : d.kendiElle[p.uri] ?? (p.tema === tema)), [d.kendiElle, tema]);
   const kendiAktif = useMemo(() => kendi.filter(kendiAcik), [kendi, kendiAcik]);
 
   // the order: recomputed on every change (locked tracks keep their places)

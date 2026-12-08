@@ -283,6 +283,34 @@ def test_kayit_engel_ve_tekrar():
         assert k == 400
 
 
+def test_otoyayin_uclari():
+    import otoyayin
+    with sunucu_ac() as (port, d), mock.patch.object(otoyayin, "AYAR_DOSYA", d / "ayarlar.json"), \
+            mock.patch.object(ayarlar, "GECICI", d / "gecici"):
+        k, v, _ = iste(port, "GET", "/api/ambient/otoyayin")
+        assert k == 200 and set(v["profiller"]) == {"uyku", "ambient", "gurultu"} and v["albumler"] == []
+        assert v["parcaSayisi"] == 10 and v["siradaki"] == [] and not v["calisiyor"] and "Derin Uyku" in v["profiller"]["uyku"]["tarzlar"]
+        assert "beyaz gürültü" in v["profiller"]["gurultu"]["dogalar"] and v["profiller"]["uyku"]["eksik"]
+        k, v, _ = iste(port, "POST", "/api/ambient/otoyayin/ayar", {"profiller": {"uyku": {"sanatci": "A B"}, "ambient": {"sanatci": "a b"}}})
+        assert k == 400 and "aynı sanatçı" in v["error"]
+        k, v, _ = iste(port, "POST", "/api/ambient/otoyayin/ayar", {"besteci": "Ada Lovelace",
+                                                                     "profiller": {"uyku": {"aktif": True, "sanatci": "Night Owl"}}})
+        assert k == 200 and v["profiller"]["uyku"]["eksik"] == [] and v["siradaki"][0]["profil"] == "uyku"
+        assert json.loads((d / "ayarlar.json").read_text(encoding="utf-8"))["OTOYAYIN"]["besteci"] == "Ada Lovelace"
+        k, v, _ = iste(port, "POST", "/api/ambient/otoyayin/baslat", {"profil": "yok"})
+        assert k == 400
+        k, v, _ = iste(port, "POST", "/api/ambient/otoyayin/baslat", {"profil": "ambient"})   # not set up: refused
+        assert k == 400 and "sanatçı adı yok" in v["error"]
+        k, v, _ = iste(port, "POST", "/api/ambient/otoyayin/routenote", {"islem": "sil"})
+        assert k == 400
+        k, v, _ = iste(port, "GET", "/api/ambient/otoyayin/log?id=../../x")
+        assert k == 400
+        k, v, _ = iste(port, "GET", "/api/ambient/otoyayin/log?id=uyku-20261208-0001")
+        assert k == 200 and v["satirlar"] == []
+        k, v, _ = iste(port, "POST", "/api/ambient/otoyayin/yeniden", {"id": "yok"})
+        assert k == 404
+
+
 if __name__ == "__main__":
     for ad, f in sorted(globals().items()):
         if ad.startswith("test_") and callable(f):

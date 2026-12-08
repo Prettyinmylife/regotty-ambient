@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   LayoutDashboard, WandSparkles, Library, ListMusic, Rocket, Settings, Play, Pause, X, Moon, CircleCheck, TriangleAlert, Info,
+  CalendarClock,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { VeriSaglayici, useVeri, SEKMELER } from './baglam';
@@ -12,9 +13,10 @@ import { Atolye } from './sekmeler/Atolye';
 import { Kutuphane } from './sekmeler/Kutuphane';
 import { Studio } from './sekmeler/Studio';
 import { YayinSekmesi } from './sekmeler/Yayin';
+import { Otomatik } from './sekmeler/Otomatik';
 import { Ayarlar } from './sekmeler/Ayarlar';
 
-// Ambient Atölye: the shell around the six tabs (hash routes #/panel ... #/ayarlar), the player at the bottom and the
+// Ambient Atölye: the shell around the seven tabs (hash routes #/panel ... #/ayarlar), the player at the bottom and the
 // messages. Composed by rules, played on real instrument recordings, no AI model anywhere; Playlist Studio builds
 // playlists in your own Spotify account only.
 
@@ -24,6 +26,7 @@ const BOLUMLER: Record<SekmeK, { ad: string; ikon: LucideIcon; alt: string }> = 
   kutuphane: { ad: 'Kütüphane', ikon: Library, alt: 'Üretilen parçalar: dinle, indir, paketle' },
   studio: { ad: 'Playlist Studio', ikon: ListMusic, alt: 'Kendi Spotify hesabında, tanınmış parçaların arasına kendi parçaların' },
   yayin: { ad: 'Yayın', ikon: Rocket, alt: 'Her parçanın yolu: üretildi → paketlendi → yüklendi → yayında' },
+  otomatik: { ad: 'Otomatik yayın', ikon: CalendarClock, alt: "Uyku, ambient ve beyaz gürültü: her profil kendi sanatçısıyla, sırası gelince 10 parçalık albüm RouteNote'a" },
   ayarlar: { ad: 'Ayarlar', ikon: Settings, alt: 'Spotify bağlantısı, klasörler ve eklentiler' },
 };
 
@@ -213,6 +216,7 @@ function Kabuk() {
           {sekme === 'kutuphane' && <Kutuphane />}
           {sekme === 'studio' && <Studio />}
           {sekme === 'yayin' && <YayinSekmesi />}
+          {sekme === 'otomatik' && <Otomatik />}
           {sekme === 'ayarlar' && <Ayarlar />}
         </main>
         <Oynatici />

@@ -12,7 +12,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "ambient"))
 
 gecen, kalan = 0, []
-for ad in ("test_desenler", "test_liste", "test_spotify", "test_sunucu"):
+for ad in ("test_desenler", "test_liste", "test_spotify", "test_sunucu", "test_otoyayin"):
     m = importlib.import_module(ad)
     for t in sorted(k for k in dir(m) if k.startswith("test_") and callable(getattr(m, k))):
         bas = time.time()
