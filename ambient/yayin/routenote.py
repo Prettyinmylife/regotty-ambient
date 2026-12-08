@@ -407,32 +407,26 @@ def _ekle_dugmesi(s, i):
 
 
 def parcalar(s, P):
-    """every row gets its file at once and the page uploads them side by side; when Add Track only comes after the
-    running uploads, those are waited for first"""
+    """one row after another: its file, its title, then wait until the page has it all before the next row. Side by
+    side (as YuE_Studio does) RouteNote stored the files in the order their uploads FINISHED while the titles kept
+    the rows' order -- on 08.12 "Evening Snow" carried Slumber's audio (caught on the track details page)"""
     git(s, f"/rn/addaudiomp3/form/{P.album}", 800)
-    t0, bekleyen = time.time(), []
     for i, p in enumerate(P.parcalar, 1):
         flac = P.k / p["dosya"]
         if not flac.is_file():
             raise Dur(f"{flac.name} pakette yok")
         if s.locator(f"#edit-Origin{i}").count() == 0:
             btn = _ekle_dugmesi(s, i)
-            if btn is None and bekleyen:
-                for j, ad in bekleyen:
-                    yuklendi(s, j, ad, t0)
-                bekleyen = []
-                btn = _ekle_dugmesi(s, i)
             if btn is None:
                 raise Dur(f"{i}. parça için RouteNote'ta 'Add Track' bulunamadı")
             btn.click(); s.wait_for_timeout(600)
+        t0 = time.time()
         ekli = s.evaluate(f"() => (document.getElementById('edit-Origin{i}').files[0] || {{}}).name || ''")
         if ekli != flac.name:
             dosya_ver(s, f"#edit-Origin{i}", flac)
         if s.locator(f"#edit-tracknio{i}").input_value() != p["ad"]:
             doldur(s, f"#edit-tracknio{i}", p["ad"])
-        bekleyen.append((i, p["ad"]))
-    for j, ad in bekleyen:
-        yuklendi(s, j, ad, t0)
+        yuklendi(s, i, p["ad"], t0)
     sayfa_kaydet(s, P.D, "parcalar_dolu")
 
 
@@ -502,13 +496,59 @@ def parcalar_kaydet(s, P):
     sayfa_kaydet(s, P.D, "parcalar_sonra")
 
 
+# each row of the track details page: its audio (RouteNote keeps the uploaded file's name: "05 - Slumber.flac" ->
+# .../050-0Slumber_<n>.flac), its length (m:ss), its title and track number as the page holds them
+JS_SATIRLAR = """() => [...document.querySelectorAll('audio.modalAudio')].map(a => { const i = a.dataset.index;
+    const v = id => (document.getElementById(id) || {}).value || '';
+    return {i: Number(i), src: a.getAttribute('src') || '', sure: v('playtime' + i),
+            ad: v('edit-audio-tags' + i + '-title'), no: v('edit-audio-tags' + i + '-trackno')}; })"""
+
+
+def _sn(mmss):
+    try:
+        dk, sn = str(mmss).split(":")
+        return int(dk) * 60 + int(sn)
+    except ValueError:
+        return None
+
+
+def satir_eslesmesi(satirlar, parcalar):
+    """the page's rows -> {row: the package's track index}, each by the file its audio came from; its length must be
+    that track's (a second or two either way)"""
+    out = {}
+    for r in satirlar:
+        dosya = str(r.get("src") or "").rsplit("/", 1)[-1]
+        m = re.match(r"(\d{2})0-0", dosya)
+        if not m:
+            raise Dur(f"Parça ayrıntıları sayfasında {r.get('i')}. satırın sesi tanınamadı ({dosya[:60]}); sayfa değişmiş olabilir.")
+        k = int(m.group(1)) - 1
+        if not 0 <= k < len(parcalar) or k in out.values():
+            raise Dur(f"Parça ayrıntıları sayfasında {dosya[:60]} beklenmeyen ya da iki kez var.")
+        sure = _sn(r.get("sure"))
+        if sure is not None and parcalar[k].get("sure_sn") and abs(sure - float(parcalar[k]["sure_sn"])) > 2.5:
+            raise Dur(f"{parcalar[k]['ad']}: RouteNote'taki ses {r.get('sure')} sürüyor, pakettekinden farklı; durdum.")
+        out[int(r["i"])] = k
+    if len(out) != len(parcalar):
+        raise Dur(f"Parça ayrıntıları sayfasında {len(out)} parça var, pakette {len(parcalar)}.")
+    return out
+
+
 def meta(s, P):
-    """track details: not a cover (each row), the composer where the page left it empty, the preview from the fullest
-    part of the piece"""
-    if "trackmetadata/form" not in s.url:
-        git(s, f"/rn/?q=trackmetadata/form/{P.album}", 800)
+    """track details, row by row as the page lists them, each row from the track its audio IS: the title and the
+    track number put right if they are not (they followed the rows, the audio the order of upload), not a cover, the
+    composer where empty, the preview from the fullest part of that piece"""
+    git(s, f"/rn/?q=trackmetadata/form/{P.album}", 1500)                          # a fresh page: no window left open
     ilk, son = ad_soyad(besteci(P))
-    for i, p in enumerate(P.parcalar):
+    satirlar = s.evaluate(JS_SATIRLAR)
+    es = satir_eslesmesi(satirlar, P.parcalar)
+    duzelen = []
+    for r in sorted(satirlar, key=lambda x: x["i"]):
+        i, k = r["i"], es[r["i"]]
+        p = P.parcalar[k]
+        if r["ad"] != p["ad"] or r["no"] != str(k + 1):
+            doldur(s, f"#edit-audio-tags{i}-title", p["ad"])
+            doldur(s, f"#edit-audio-tags{i}-trackno", str(k + 1))
+            duzelen.append(f"{r['ad']} -> {k + 1}. {p['ad']}")
         isaretle(s, f"#No{i}", zorunlu=False)                                     # this track is not a cover version
         for sec, deger in ((f"#edit_album_first_composer{i}", ilk), (f"#edit_album_last_composer{i}", son)):
             if s.locator(sec).count() and not s.locator(sec).input_value():
@@ -517,6 +557,8 @@ def meta(s, P):
             t = int(p["onizleme_sn"])
             doldur(s, f"#numOnly{i}", f"{t // 60:02d}"); doldur(s, f"#numOnlysec{i}", f"{t % 60:02d}")
             s.locator(f"#numOnlysec{i}").press("Tab")
+    if duzelen:
+        yaz(f"BILGI {len(duzelen)} satırın adı / numarası kendi sesine göre düzeltildi: " + "; ".join(duzelen))
     sayfa_kaydet(s, P.D, "meta_dolu")
 
 
@@ -529,6 +571,10 @@ def meta_kaydet(s, P):
             break
         if ayni_ad_penceresi(s):
             continue
+        if gorunen(s, "#Preview_Start_Time_length"):                              # "preview longer than the track"
+            sayfa_kaydet(s, P.D, "meta_onizleme")
+            tikla(s, "#rn_btn_var121", zorunlu=False)
+            raise Dur("RouteNote önizleme başlangıcını kabul etmedi (parçadan uzun). Taslak RouteNote'ta; günlükte hangi parça.")
         m = gorunen(s, "#smrtTrackModal button:has-text('Continue Anyway')") or gorunen(s, "button:has-text('Continue Anyway')")
         if m:
             ciddi = ciddi_bayraklar(P, P.durum.get("smart_review"))
@@ -541,6 +587,14 @@ def meta_kaydet(s, P):
     sayfa_kaydet(s, P.D, "meta_sonra")
     if "trackmetadata" in s.url:
         raise Dur("RouteNote parça ayrıntılarını kaydetmedi (sayfada eksik alan olabilir). Taslağı RouteNote'ta aç ve kontrol et.")
+    # read back: every row's title and number must now be those of the audio it plays (else no Distribute)
+    git(s, f"/rn/?q=trackmetadata/form/{P.album}", 1500)
+    satirlar = s.evaluate(JS_SATIRLAR)
+    es = satir_eslesmesi(satirlar, P.parcalar)
+    yanlis = [r["ad"] for r in satirlar if r["ad"] != P.parcalar[es[r["i"]]]["ad"] or r["no"] != str(es[r["i"]] + 1)]
+    if yanlis:
+        raise Dur("RouteNote'ta ad ile ses hâlâ eşleşmiyor (" + ", ".join(yanlis) + "); Distribute'a gitmedim.")
+    yaz(f"BILGI kontrol: {len(satirlar)} parçanın adı, numarası ve sesi eşleşiyor")
 
 
 def onay(s, P):
