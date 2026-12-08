@@ -539,22 +539,29 @@ def satir_eslesmesi(satirlar, parcalar):
     return out
 
 
+def eslesmeyenler(satirlar, es, parcalar):
+    """the rows whose title or track number is not those of the audio they play"""
+    return [f"{r['ad']} ({r['no']}) çalan: {parcalar[es[r['i']]]['ad']}" for r in satirlar
+            if r["ad"] != parcalar[es[r["i"]]]["ad"] or r["no"] != str(es[r["i"]] + 1)]
+
+
 def meta(s, P):
-    """track details, row by row as the page lists them, each row from the track its audio IS: the title and the
-    track number put right if they are not (they followed the rows, the audio the order of upload), not a cover, the
-    composer where empty, the preview from the fullest part of that piece"""
+    """track details, row by row as the page lists them, each row from the track its audio IS: not a cover, the
+    composer where empty, the preview from the fullest part of that piece. A row's title and number are never changed
+    here -- on 08.12 that turned the draft's ten tracks into new records without audio -- so a row whose audio is not
+    its title's stops the release (uploads go one by one to keep them together)"""
     git(s, f"/rn/?q=trackmetadata/form/{P.album}", 1500)                          # a fresh page: no window left open
     ilk, son = ad_soyad(besteci(P))
     satirlar = s.evaluate(JS_SATIRLAR)
     es = satir_eslesmesi(satirlar, P.parcalar)
-    duzelen = []
+    yanlis = eslesmeyenler(satirlar, es, P.parcalar)
+    if yanlis:
+        sayfa_kaydet(s, P.D, "meta_eslesmiyor")
+        raise Dur("RouteNote'ta parça adı ile sesi eşleşmiyor (" + "; ".join(yanlis) + "). Taslak gönderilmedi; "
+                  "bu taslağı RouteNote'ta sil, paket yeni bir taslakla yeniden yüklenir.")
     for r in sorted(satirlar, key=lambda x: x["i"]):
         i, k = r["i"], es[r["i"]]
         p = P.parcalar[k]
-        if r["ad"] != p["ad"] or r["no"] != str(k + 1):
-            doldur(s, f"#edit-audio-tags{i}-title", p["ad"])
-            doldur(s, f"#edit-audio-tags{i}-trackno", str(k + 1))
-            duzelen.append(f"{r['ad']} -> {k + 1}. {p['ad']}")
         isaretle(s, f"#No{i}", zorunlu=False)                                     # this track is not a cover version
         for sec, deger in ((f"#edit_album_first_composer{i}", ilk), (f"#edit_album_last_composer{i}", son)):
             if s.locator(sec).count() and not s.locator(sec).input_value():
@@ -563,8 +570,7 @@ def meta(s, P):
             t = int(p["onizleme_sn"])
             doldur(s, f"#numOnly{i}", f"{t // 60:02d}"); doldur(s, f"#numOnlysec{i}", f"{t % 60:02d}")
             s.locator(f"#numOnlysec{i}").press("Tab")
-    if duzelen:
-        yaz(f"BILGI {len(duzelen)} satırın adı / numarası kendi sesine göre düzeltildi: " + "; ".join(duzelen))
+    yaz(f"BILGI {len(satirlar)} parçanın adı, numarası ve sesi eşleşiyor; önizlemeler girildi")
     sayfa_kaydet(s, P.D, "meta_dolu")
 
 
@@ -597,7 +603,7 @@ def meta_kaydet(s, P):
     git(s, f"/rn/?q=trackmetadata/form/{P.album}", 1500)
     satirlar = s.evaluate(JS_SATIRLAR)
     es = satir_eslesmesi(satirlar, P.parcalar)
-    yanlis = [r["ad"] for r in satirlar if r["ad"] != P.parcalar[es[r["i"]]]["ad"] or r["no"] != str(es[r["i"]] + 1)]
+    yanlis = eslesmeyenler(satirlar, es, P.parcalar)
     if yanlis:
         raise Dur("RouteNote'ta ad ile ses hâlâ eşleşmiyor (" + ", ".join(yanlis) + "); Distribute'a gitmedim.")
     yaz(f"BILGI kontrol: {len(satirlar)} parçanın adı, numarası ve sesi eşleşiyor")

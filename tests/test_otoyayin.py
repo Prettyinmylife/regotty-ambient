@@ -245,7 +245,12 @@ def test_routenote_paket():
     satirlar = [{"i": 0, "src": "x/030-0Slumber_9.flac", "sure": "4:09", "ad": "Evening Snow", "no": "1"},
                 {"i": 1, "src": "x/010-0Evening0Snow_9.flac", "sure": "7:08", "ad": "Sleepy Tide", "no": "2"},
                 {"i": 2, "src": "x/020-0Sleepy0Tide_9.flac", "sure": "5:10", "ad": "Slumber", "no": "3"}]
-    assert routenote.satir_eslesmesi(satirlar, parcalar) == {0: 2, 1: 0, 2: 1}         # each row by its own audio
+    es = routenote.satir_eslesmesi(satirlar, parcalar)
+    assert es == {0: 2, 1: 0, 2: 1}                                                       # each row by its own audio
+    assert len(routenote.eslesmeyenler(satirlar, es, parcalar)) == 3                      # -> stopped, never "fixed"
+    duzgun = [dict(satirlar[1], i=0, ad="Evening Snow", no="1"), dict(satirlar[2], i=1, ad="Sleepy Tide", no="2"),
+              dict(satirlar[0], i=2, ad="Slumber", no="3")]
+    assert routenote.eslesmeyenler(duzgun, routenote.satir_eslesmesi(duzgun, parcalar), parcalar) == []
     for bozuk in ([dict(satirlar[0], sure="6:00")] + satirlar[1:],                        # a length that is not its own
                   satirlar[:2],                                                           # a track missing
                   [dict(satirlar[0], src="x/010-0Evening0Snow_1.flac")] + satirlar[1:],   # one audio twice
