@@ -238,6 +238,24 @@ def test_ikonlu_kapak():
     assert liste.kapak_jpeg("X", 1, stil="ikon")[0] != liste.kapak_jpeg("X", 1)[0]      # the landscape stays default
 
 
+def test_album_kapagi():
+    import album_kapak
+    import numpy as np
+    goruntu = {}
+    for duzen, kagit in (("baski", "krem"), ("baski", "siyah"), ("tam", None)):
+        img, info = album_kapak.ciz_album_kapagi("Moonlit Shadows & Dreams", "Artist", "uyku", 7, n=600, duzen=duzen, kagit=kagit)
+        assert img.size == (600, 600) and img.mode == "RGB" and info["stil"] == "g" and info["duzen"] == duzen
+        a = np.asarray(img, np.float32)
+        if duzen == "baski":                                        # the paper round the print, in its own colour
+            kenar = a[:20, :20].mean(axis=(0, 1)) / 255
+            assert np.allclose(kenar, album_kapak.fk._hx(album_kapak.KAGITLAR[kagit][0]), atol=0.12), (kagit, kenar)
+        goruntu[(duzen, kagit)] = a
+    assert not np.array_equal(goruntu[("baski", "krem")], goruntu[("baski", "siyah")])
+    a1 = np.asarray(album_kapak.ciz_album_kapagi("X Y", "Z", "ambient", 3, n=400)[0])
+    assert np.array_equal(a1, np.asarray(album_kapak.ciz_album_kapagi("X Y", "Z", "ambient", 3, n=400)[0]))  # same seed
+    assert album_kapak.ciz_album_kapagi("X Y", "Z", "yok", 3, n=300)[1]["tema"] == "ambient"
+
+
 def test_film_kapak():
     from PIL import Image
     import io

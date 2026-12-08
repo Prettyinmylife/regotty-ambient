@@ -160,6 +160,7 @@ def test_bir_calisma():
                                         "profil": "uyku", "album": album["id"]}
             paket = next(c for c in sahte.cagrilar if "paket" in c)
             assert paket[paket.index("--besteci") + 1] == "Ada Lovelace" and paket[paket.index("--sanatci-adi") + 1] == "Night Owl"
+            assert paket[paket.index("--stil") + 1] == "g" and paket[paket.index("--tema") + 1] == "uyku"   # the album cover
             assert otoyayin.ayar_oku()["profiller"]["uyku"]["yeni_profil"] is False   # the profile exists now
 
             n = len(sahte.cagrilar)

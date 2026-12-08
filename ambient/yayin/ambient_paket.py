@@ -7,7 +7,9 @@ ayarlar.PAKET):
   <Title>.mp3  320k, to listen
   kapak.jpg    3000x3000, drawn by kapak.py: style d (a painted landscape: sky, light, misty ridges, pines, a lake),
                f for Rüya / Dreamscape (the same as a dream: soft focus, lower case) or, for Uzayda Kaybolmus,
-               style e (deep space, nebulae, a planet's lit rim) -- no outside picture
+               style e (deep space, nebulae, a planet's lit rim); or style g (album_kapak.py): the dream-film picture
+               of the playlist covers as an album cover -- a print on cream or black paper with the title and artist
+               typed under it, or full-bleed with small type -- for --tema's kind of scene. No outside picture
   routenote.json + ROUTENOTE.txt  the form field by field, the AI question answered with what the piece is made of,
                the sample libraries' licenses for a moderator who asks
 Several pieces (--no 47,48,49 --ad "NAME") make one release: "01 - <Title>.flac" ..., one cover with the
@@ -145,8 +147,9 @@ def main(argv=None):
     ap.add_argument("--besteci", help="the composer's legal name -- also the C line, the composition's owner "
                                       "(default: left for you to fill)")
     ap.add_argument("--yil", type=int, default=datetime.date.today().year)
-    ap.add_argument("--stil", choices=["a", "b", "c", "d", "e", "f"],
-                    help="cover style (default d, e for Uzayda Kaybolmus, f for Rüya)")
+    ap.add_argument("--stil", choices=["a", "b", "c", "d", "e", "f", "g"],
+                    help="cover style (default d, e for Uzayda Kaybolmus, f for Rüya; g the dream-film album cover)")
+    ap.add_argument("--tema", default="ambient", help="style g: the kind of scene (uyku, ambient, gurultu, ...)")
     ap.add_argument("--cikti", default=str(ayarlar.PAKET))
     ap.add_argument("--klasor", default=str(AMBIENT), help="where the pieces are (default: the output folder)")
     a = ap.parse_args(argv)
@@ -181,7 +184,10 @@ def main(argv=None):
                       "besteci": besteci or "DOLDUR (senin yasal adın)", "isrc": "boş (RouteNote atar)",
                       "tarif": {k: tarif.get(k) for k in ("tarz", "tohum", "dakika")}, "ton": tarif.get("beste", {}).get("ton"),
                       "bpm": tarif.get("beste", {}).get("bpm"), "kontrol": kontrol(tarif), "doga": tarif.get("doga", "yok")})
-    if stil == "e":
+    if stil == "g":
+        import album_kapak
+        img, kinfo = album_kapak.ciz_album_kapagi(yayin_adi, a.sanatci_adi, a.tema)
+    elif stil == "e":
         img, kinfo = kapak.ciz_uzay(yayin_adi, a.sanatci_adi)
     elif stil == "f":
         img, kinfo = kapak.ciz_ruya(yayin_adi, a.sanatci_adi)

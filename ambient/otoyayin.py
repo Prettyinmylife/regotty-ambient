@@ -320,7 +320,7 @@ def paketle(album, a):
     stil = str(np.random.default_rng(album["tohum"]).choice(p["kapak"]))
     nolar = ",".join(str(x["no"]) for x in album["plan"])
     arg = [sys.executable, "-m", "ambient", "paket", "--no", nolar, "--ad", album["ad"], "--sanatci-adi", album["sanatci"],
-           "--besteci", a["besteci"], "--etiket", a["etiket"] or album["sanatci"], "--stil", stil]
+           "--besteci", a["besteci"], "--etiket", a["etiket"] or album["sanatci"], "--stil", stil, "--tema", p["tema"]]
     kod, satirlar = _calistir(album, arg, zaman=1800)
     yol = next((s.split("paket hazir:", 1)[1].strip() for s in satirlar if "paket hazir:" in s), None)
     if kod != 0 or not yol:

@@ -266,14 +266,22 @@ kendi playlist türü var; birbirine karışmaz. Sırası gelen profil için sis
 
    | Profil | Tarzlar | Parça süresi | RouteNote türü | Yayın kapağı |
    |---|---|---|---|---|
-   | Uyku | Derin Uyku, Ninni, Faz Döngüleri, Gece Arpı, Sakin Piyano, Solo Piyano, Meditasyon | 4–8 dk | New Age / Easy Listening | rüya ya da manzara |
-   | Ambient | Uzay / Dron, Uzayda Kaybolmuş, Kristal / Kış, Sinematik, Doğa & Meditasyon, Rüya, Akan Piyano | 4–7 dk | Electronic / New Age | uzay ya da manzara |
-   | Beyaz gürültü | 7 gürültü / doğa sesi türü | 5–12 dk | New Age / Electronic | grafik |
+   | Uyku | Derin Uyku, Ninni, Faz Döngüleri, Gece Arpı, Sakin Piyano, Solo Piyano, Meditasyon | 4–8 dk | New Age / Easy Listening | rüya albüm kapağı (g) |
+   | Ambient | Uzay / Dron, Uzayda Kaybolmuş, Kristal / Kış, Sinematik, Doğa & Meditasyon, Rüya, Akan Piyano | 4–7 dk | Electronic / New Age | rüya albüm kapağı (g) |
+   | Beyaz gürültü | 7 gürültü / doğa sesi türü | 5–12 dk | New Age / Electronic | rüya albüm kapağı (g) |
 
 2. Albüm adını profilin kelimelerinden kendisi koyar (ör. "Pillows of the Night", "Signals of the Far Side"). Daha
    önce kullanılmış ya da marka / iddia içeren ad seçilmez. Parça adları üreticinin kendi adlarıdır.
 3. AI izi kontrolünden geçmeyen parçayı silip yeniden yapar (en çok iki kez).
-4. Albümü paketler: FLAC, 3000×3000 özgün kapak, form (`ambient_paket.py`).
+4. Albümü paketler: FLAC, 3000×3000 özgün kapak, form (`ambient_paket.py`). Kapak **rüya albüm kapağıdır** (stil g,
+   `album_kapak.py`):
+   - Resim Playlist Studio'nun rüya kapağıyla aynı türden; o kapağın kodu değişmedi.
+   - Playlist gibi değil, albüm kapağı gibi durur. Çoğunlukla resim krem ya da mat siyah kâğıt üstünde bir baskıdır;
+     altında albüm adı (italik serif) ve sanatçı (geniş aralıklı ince harfler) baskı notu gibi yazar.
+   - Bazen resim kenardan kenaradır ve yazılar küçüktür.
+   - Üstünde yalnızca albüm adı ve sanatçı adı vardır (mağazalar başka yazı kabul etmez).
+   - Resim 1800 px çizilip büyütülür. Kâğıt, gölge ve yazı 3000 px'te çizilir, keskin kalır.
+   - Elle paketlerken de seçilebilir: `--stil g --tema uyku`.
 5. RouteNote'a girer (`ambient/yayin/routenote.py`):
    - cover hayır, söz hayır;
    - besteci senin yasal adın, Producer sanatçı;
@@ -357,7 +365,7 @@ Ortam değişkenleriyle ya da depo kökünde bir `ayarlar.json` ile değiştiril
 | `ambient/uretici.py` | Her tarzın enstrümanları, bus efektleri, salon / uzay / eko mekânları, 14 sakin referans parçanın ortalama dengesine EQ eşleme, mastering (tarza göre −15…−18 LUFS, −1 dBTP) |
 | `ambient/eklenti.py` | VST3 yükleyici; bulunamayan her eklentinin yerine aynı parametreleri okuyan açık DSP eşdeğeri |
 | `ambient/ai_izi.py` | Decoder tarağı testi (Afchar ve ark., "A Fourier Explanation of AI-music Artifacts", ISMIR 2025): z ≥ 1, tepe ≥ 5 dB ve ızgara kapsaması ≥ 0.6 ise şüphe |
-| `ambient/yayin/` | Yayın paketi ve kapak çizimi (dış görsel kullanılmaz); `film_kapak.py` ve `ikon_kapak.py` Playlist Studio'nun rüya ve ikonlu kapakları |
+| `ambient/yayin/` | Yayın paketi ve kapak çizimi (dış görsel kullanılmaz); `film_kapak.py` ve `ikon_kapak.py` Playlist Studio'nun rüya ve ikonlu kapakları, `album_kapak.py` yayınların rüya albüm kapağı (stil g) |
 | `ambient/liste.py` | Playlist Studio'nun Spotify'sız kısmı: sandviç sıralama ve denetimi, ad / açıklama denetimi, liste kapağı, yayın durumları |
 | `ambient/profil.py` | Otomatik yayının üç profili: tarzlar, albüm planı (10 farklı parça), albüm adı, hangi gün hangi profil |
 | `ambient/otoyayin.py` | Otomatik yayın: üret → paketle → RouteNote → Spotify'da bul; ayarlar, durum, kilit, Windows zamanlayıcısı |
@@ -388,12 +396,12 @@ Ortam değişkenleriyle ya da depo kökünde bir `ayarlar.json` ile değiştiril
 python tests/hepsi.py     # bütün testler; pytest, ses kaydı ya da Spotify hesabı gerekmez
 ```
 
-Son çalıştırma: **70 test geçti, 0 kaldı.**
+Son çalıştırma: **71 test geçti, 0 kaldı.**
 
 | Dosya | Test | Neyi doğrular |
 |---|---|---|
 | `tests/test_desenler.py` | 6 | Yeni melodi yazıcıları, notalar düzeyinde: aynı tohum aynı parça, nota aralığı, akor uyumu, sakinlik, çeşitlilik, faz kayması, Euclid deseni |
-| `tests/test_liste.py` | 25 | Sandviç kuralları 400 rastgele durumda (baş / son koruması, en az aralık, aynı sanatçı yok, tekrar yok, oran), kilitler, eşit aralık, aynı tohum aynı sıra, liste uzunluğu ve kesme sırası, yasak kelimeler, kapak boyutu, ikonlu ve rüya kapakları (her türe ayrı ikon, her sahne ve figür, aynı tohum aynı kapak), yayın durumları; otomatik doldurma: hedef sayı, havuz sıralaması, seçim kuralları, tema tahmini, sözlü parça ve liste adı süzgeci, engelli sanatçı, kullanılmış parçanın sona kalması, süre hedefi (önce uzun parçalar) ve kuralların sırayla gevşemesi, Studio kaydı |
+| `tests/test_liste.py` | 26 | Sandviç kuralları 400 rastgele durumda (baş / son koruması, en az aralık, aynı sanatçı yok, tekrar yok, oran), kilitler, eşit aralık, aynı tohum aynı sıra, liste uzunluğu ve kesme sırası, yasak kelimeler, kapak boyutu, ikonlu ve rüya kapakları (her türe ayrı ikon, her sahne ve figür, aynı tohum aynı kapak), rüya albüm kapağı (baskı / tam, kâğıt rengi, aynı tohum aynı kapak), yayın durumları; otomatik doldurma: hedef sayı, havuz sıralaması, seçim kuralları, tema tahmini, sözlü parça ve liste adı süzgeci, engelli sanatçı, kullanılmış parçanın sona kalması, süre hedefi (önce uzun parçalar) ve kuralların sırayla gevşemesi, Studio kaydı |
 | `tests/test_spotify.py` | 20 | `requests` taklit edilir, gerçek Spotify'a gidilmez: PKCE (RFC 7636 örneği), giriş, anahtar yenileme, 401'de bir kez yenileyip yeniden deneme, 429'da `Retry-After` kadar bekleme, 403 mesajı, 100'erli ekleme, kapak yükleme, popüler liste arama (sözlü adlı listeler gizlenir), aramadan ve havuzdan doldurma, paralel bakış ve 429, sözlü ve kullanılmış parçaların atlanması, 5xx'te yalnızca okumanın yeniden denenmesi |
 | `tests/test_sunucu.py` | 10 | Arayüz sunucusu geçici klasörlerde, gerçek HTTP ile: uç noktalar, Spotify yönlendirmeleri, liste kurma, yayın durumları, otomatik doldurma (429'da ve 5xx'te bulunanlar korunur, süre hedefi), liste uzunluğu, kurulan listelerin kaydı, sanatçı engeli ve tekrarın sona kalması, otomatik yayın uçları (ayar doğrulama, hazır olmayan profil, günlük yolu) |
 | `tests/test_otoyayin.py` | 9 | Üretici, paketleyici ve RouteNote taklit edilir: albüm planı (10 farklı parça, uyku tarzı ambient'e girmez, gürültüde her tür, 2 dk altı yok), albüm adı, hangi gün hangi profil, ayarlar (aynı sanatçı iki profilde olmaz, marka adı olmaz), baştan sona bir çalışma (AI izi şüpheli parça yeniden yapılır, paket ve form, yeni profil bir kez), duran albümün aynı yerden sürmesi, Spotify'da bulunan parçanın yalnızca kendi türüne girmesi, tür dışı tanınmış parçalar, RouteNote paketinin okunması |

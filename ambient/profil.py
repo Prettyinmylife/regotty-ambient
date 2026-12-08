@@ -15,17 +15,17 @@ PARCA_SAYISI = 10
 ARALIK_GUN = 3                                  # a profile's albums are this many days apart (one album a day at most)
 
 # per profile: the styles it draws from (weights), the piece lengths (min), RouteNote's genres, the release cover style
-# (kapak.py: d landscape, e deep space, f the landscape as a dream, a / b / c graphic), and its playlist type
+# (g: the dream-film album cover, album_kapak.py -- kapak.py's d / e / f / a-c are there too), and its playlist type
 PROFILLER = {
     "uyku": {"ad": "Uyku (Sleep)", "tema": "uyku", "dakika": (4.0, 8.0), "tur": ("New Age", "Easy Listening"),
-             "kapak": ("f", "d"),
+             "kapak": ("g",),
              "tarzlar": {"uyku": 3, "uyku_ninni": 2, "uyku_faz": 2, "gece_arpi": 1, "piyano": 2, "solo": 1,
                          "meditasyon": 1}},
     "ambient": {"ad": "Ambient", "tema": "ambient", "dakika": (4.0, 7.0), "tur": ("Electronic", "New Age"),
-                "kapak": ("e", "d"),
+                "kapak": ("g",),
                 "tarzlar": {"uzay": 3, "kayip": 2, "kristal": 2, "sinema": 1, "doga": 2, "ruya": 1, "akan_piyano": 1}},
     "gurultu": {"ad": "Beyaz gürültü (White Noise)", "tema": "gurultu", "dakika": (5.0, 12.0), "tur": ("New Age", "Electronic"),
-                "kapak": ("a", "b", "c"),
+                "kapak": ("g",),
                 "tarzlar": {"gurultu": 1},
                 "dogalar": ["beyaz", "pembe", "kahve", "fan", "yagmur", "okyanus", "ruzgar"]},
 }
