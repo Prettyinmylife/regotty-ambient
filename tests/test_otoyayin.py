@@ -260,6 +260,16 @@ def test_routenote_paket():
             assert False, bozuk
         except routenote.Dur:
             pass
+    # the overview page's track list (08.12): right, then the scrambled draft of that day
+    satir = "Track No.{} {} Track Title: Not Explicit {} Artist Primary XXABC26{:05d} View Track Details Edit Track Details"
+    dogru = " ".join(satir.format(i, z, a, i) for i, (z, a) in enumerate((("7.08", "Evening Snow"), ("5.10", "Sleepy Tide"),
+                                                                        ("4.09", "Slumber")), 1))
+    assert routenote.ozet_sorunlari("Track Data " + dogru + " Learn more", parcalar, "Artist") == []
+    karisik = " ".join(satir.format(i, z, a, i) for i, (z, a) in enumerate((("4.09", "Evening Snow"), ("7.08", "Sleepy Tide"),
+                                                                          ("5.10", "Slumber")), 1))
+    assert len(routenote.ozet_sorunlari(karisik, parcalar, "Artist")) == 3          # every length wrong -> no Distribute
+    assert routenote.ozet_sorunlari(dogru.split(" Track No.3")[0], parcalar, "Artist") == ["özet sayfasında 2 parça var, pakette 3"]
+    assert routenote.ozet_sorunlari(dogru, parcalar, "Someone")                      # the artist must follow the title
     assert routenote.GONDER_METIN.match("Distribute") and routenote.GONDER_METIN.match(" Submit Release ")
     assert not routenote.GONDER_METIN.match("Distribute later") and routenote.PORT != 9333
 

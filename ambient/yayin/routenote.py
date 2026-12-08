@@ -539,6 +539,44 @@ def satir_eslesmesi(satirlar, parcalar):
     return out
 
 
+# the overview page (/rn/edit_album/<id>), as on 08.12: "Track No.1 7.08 Track Title: Not Explicit Evening Snow
+# Artist Primary XXABC2600001 View Track Details ..." -- the tracks the release really holds
+OZET_PARCA = re.compile(r"Track No\.(\d+) (\d+)\.(\d{2}) Track Title: (?:Not Explicit |Explicit |Cleaned Version )?(.*?)"
+                        r"(?= Track No\.\d+ |$)")
+
+
+def ozet_sorunlari(metin, parcalar, sanatci):
+    """what is wrong with the overview's track list against the package -> list of problems (empty: all right): the
+    count, and for each number its title (followed by the artist) and its length (two seconds either way)"""
+    bulunan = [(int(m.group(1)), int(m.group(2)) * 60 + int(m.group(3)), m.group(4)) for m in OZET_PARCA.finditer(metin)]
+    out = []
+    if len(bulunan) != len(parcalar):
+        out.append(f"özet sayfasında {len(bulunan)} parça var, pakette {len(parcalar)}")
+    for no, sure, geri in bulunan:
+        if not 1 <= no <= len(parcalar):
+            out.append(f"beklenmeyen parça numarası {no}")
+            continue
+        p = parcalar[no - 1]
+        if not geri.startswith(f"{p['ad']} {sanatci}"):
+            out.append(f"{no}. parça '{geri[:40]}', beklenen '{p['ad']}'")
+        if p.get("sure_sn") and abs(sure - float(p["sure_sn"])) > 2.5:
+            out.append(f"{no}. {p['ad']}: süre {sure // 60}:{sure % 60:02d}, pakette {int(p['sure_sn']) // 60}:{int(p['sure_sn']) % 60:02d}")
+    return out
+
+
+def ozet_kontrol(s, P, git_=True):
+    """the overview page read; stops (no Distribute) when its tracks are not the package's"""
+    if git_:
+        git(s, f"/rn/edit_album/{P.album}", 1500)
+    metin = " ".join(re.sub(r"<[^>]+>", " ", re.sub(r"<script.*?</script>|<style.*?</style>", " ", s.content(),
+                                                    flags=re.S)).split())
+    sorun = ozet_sorunlari(metin, P.parcalar, P.y["ana_sanatci"])
+    if sorun:
+        sayfa_kaydet(s, P.D, "ozet_sorun")
+        raise Dur("RouteNote'taki parçalar paketle eşleşmiyor: " + "; ".join(sorun[:5]) + ". Distribute'a gitmedim.")
+    yaz(f"BILGI özet kontrolü: {len(P.parcalar)} parça doğru sırada, adları ve süreleri paketteki gibi")
+
+
 def eslesmeyenler(satirlar, es, parcalar):
     """the rows whose title or track number is not those of the audio they play"""
     return [f"{r['ad']} ({r['no']}) çalan: {parcalar[es[r['i']]]['ad']}" for r in satirlar
@@ -553,6 +591,13 @@ def meta(s, P):
     git(s, f"/rn/?q=trackmetadata/form/{P.album}", 1500)                          # a fresh page: no window left open
     ilk, son = ad_soyad(besteci(P))
     satirlar = s.evaluate(JS_SATIRLAR)
+    if satirlar and all(not r["src"] and not r["sure"] for r in satirlar):
+        # once the details are saved, this page shows a blank form (new numbers and ISRCs, no audio) that must never
+        # be saved; the release's own tracks are on the overview page
+        yaz("BILGI parça ayrıntıları daha önce kaydedilmiş; özet sayfasından kontrol ediliyor")
+        P.kaydet(meta_kayitli=True)
+        return
+    P.kaydet(meta_kayitli=False)
     es = satir_eslesmesi(satirlar, P.parcalar)
     yanlis = eslesmeyenler(satirlar, es, P.parcalar)
     if yanlis:
@@ -575,6 +620,9 @@ def meta(s, P):
 
 
 def meta_kaydet(s, P):
+    if P.durum.get("meta_kayitli"):
+        ozet_kontrol(s, P)
+        return
     once = s.url
     bas(gorunen(s, "#edit-submit") or s.locator("#edit-submit").first)
     for _ in range(240):
@@ -599,14 +647,8 @@ def meta_kaydet(s, P):
     sayfa_kaydet(s, P.D, "meta_sonra")
     if "trackmetadata" in s.url:
         raise Dur("RouteNote parça ayrıntılarını kaydetmedi (sayfada eksik alan olabilir). Taslağı RouteNote'ta aç ve kontrol et.")
-    # read back: every row's title and number must now be those of the audio it plays (else no Distribute)
-    git(s, f"/rn/?q=trackmetadata/form/{P.album}", 1500)
-    satirlar = s.evaluate(JS_SATIRLAR)
-    es = satir_eslesmesi(satirlar, P.parcalar)
-    yanlis = eslesmeyenler(satirlar, es, P.parcalar)
-    if yanlis:
-        raise Dur("RouteNote'ta ad ile ses hâlâ eşleşmiyor (" + ", ".join(yanlis) + "); Distribute'a gitmedim.")
-    yaz(f"BILGI kontrol: {len(satirlar)} parçanın adı, numarası ve sesi eşleşiyor")
+    P.kaydet(meta_kayitli=True)
+    ozet_kontrol(s, P)                       # the tracks as RouteNote holds them (never the details page again)
 
 
 def onay(s, P):
@@ -684,6 +726,8 @@ def gonder(s, P):
     """the final Distribute -> True when the release went out"""
     git(s, f"/rn/edit_album/{P.album}")
     sayfa_kaydet(s, P.D, "ozet")
+    if "/release_details/" not in s.url:
+        ozet_kontrol(s, P, git_=False)                                             # the last look before sending
     adaylar = gonder_adaylari(s)
     yaz("BILGI özet sayfasındaki gönderim düğmeleri: " + (", ".join(t for _, t in adaylar) or "yok"))
     if not adaylar and "/release_details/" in s.url:
