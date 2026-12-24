@@ -1,0 +1,85 @@
+<!doctype html><html><head><meta charset="utf-8"><title>stand-in for distrokid.com/new/ (tests only)</title>
+<!-- Not DistroKid's page: a small stand-in with the field names distrokid.py relies on (see its header), so the driver can
+     be run in a real Chrome without the network. The window.AYAR values switch on the situations a test wants. -->
+<style>.gizli{display:none} .swal2-popup{position:fixed;top:50px;left:50px;width:300px;height:120px;background:#fff}</style></head><body>
+<form id="uploadTable" onsubmit="return false">
+<p>Keep 100% of your royalties. All done in minutes!</p>
+<div id="stores">
+ <label><input type="checkbox" name="store" class="distroStore" id="chkspotify" value="spotify" checked>Spotify</label>
+ <label><input type="checkbox" name="store" class="distroStore" id="chkapplemusic" value="applemusic" checked>Apple Music</label>
+ <label><input type="checkbox" name="store" class="distroStore" id="chktiktok" value="tiktok">TikTok</label>
+ <label><input type="checkbox" name="store" class="distroStore" id="chkroblox" value="roblox" onclick="$('#yer').innerHTML='<div class=swal2-popup>Roblox requirements</div>'">Roblox</label></div>
+<label><input type="checkbox" name="store" class="distroStore extras" extra="shazam" value="shazam">Discovery Pack $0.99/yr</label> <span id="extrasAmount">$0.00 USD</span>
+<label><input type="checkbox" name="extras" id="socialmediapack" value="socialmediapack" checked>Social Media Pack $4.95/yr</label>
+<select id="howManySongsOnThisAlbum" name="howmanysongs" onchange="kur()"></select>
+<label><input type="radio" name="previouslyReleased_x" value="0">No</label><label><input type="radio" name="previouslyReleased_x" value="1">Yes</label>
+<span id="sanatciYeri"></span>
+<label id="harf" class="gizli"><input type="checkbox" id="checkboxPreserveNonStandardCaps" onchange="beyan()">Preserve caps</label>
+<div id="profiller"></div>
+<input id="recordLabelLabel" value="">
+<select id="language"><option value="">Select</option><option value="en">English</option><option value="tr">Turkish</option></select>
+<select id="genrePrimary" name="genre1" onchange="alt()"><option value="">Select a genre</option><option value="5">Electronic</option><option value="9">New Age</option><option value="3">Pop</option></select>
+<select id="subGenrePrimary" class="gizli"><option value="">Select</option><option value="51">Ambient</option><option value="52">House</option></select>
+<select id="genreSecondary" name="genre2"><option value="">Select</option><option value="5">Electronic</option><option value="9">New Age</option></select>
+<input type="file" id="artwork" name="artwork">
+<input type="date" id="release-date-dp" name="releaseDate" min="2026-12-18">
+<input id="albumTitleInput" name="albumtitle">
+<div id="parcalar"></div>
+<label><input type="checkbox" name="extras" value="legacy">Leave a Legacy $29</label>
+<div id="requirementsComponentapplemusic"><span class="status not-complete">Not complete</span> Apple Music requires credits<div id="apple" class="gizli"></div></div>
+<div id="beyanlar"></div>
+<button id="doneButton" type="button" onclick="gonder()">Done</button>
+</form><div id="yer"></div>
+<script>
+const A = window.AYAR || {}, $ = q => document.querySelector(q), $$ = q => [...document.querySelectorAll(q)];
+$('#howManySongsOnThisAlbum').innerHTML = Array.from({length: 35}, (_, i) => `<option value="${i + 1}">${i + 1} song${i ? 's' : ' (a single)'}</option>`).join('');
+$('#sanatciYeri').innerHTML = A.liste ? '<select id="artistName" name="bandname"><option value="">Choose</option>' + A.liste.map((x, i) => `<option value="a${i}">${x}</option>`).join('') + '</select>'
+  : '<input id="artistName" name="bandname" value="Old Artist">';
+$('#artistName').addEventListener('change', () => setTimeout(() => {
+  $('#harf').classList.remove('gizli');
+  $('#profiller').innerHTML = ['spotifyArtistID', 'appleArtistID', 'googleArtistID'].map(n =>
+    (A.profil || []).map(([v, t]) => `<label><input type="radio" name="${n}" value="${v}">${t}</label>`).join('') +
+    `<label><input type="radio" name="${n}" value="new">This is a new artist</label><label class="gizli"><input type="radio" name="${n}" value="new">hidden variant</label>`).join('<br>');
+}, 400));
+if (A.tutar) $('#extrasAmount').textContent = A.tutar;
+if (A.plak) { $('#recordLabelLabel').value = 'DistroKid.com'; $('#recordLabelLabel').type = 'hidden'; }
+function alt() { $('#subGenrePrimary').classList.toggle('gizli', $('#genrePrimary').value !== '5'); }
+function radyo(n, ad, id0, id1, ek = '') { return `<input type="radio" name="${ad}" value="0" ${id0 ? `id="${id0}"` : ''} ${ek}><input type="radio" name="${ad}" value="1" ${id1 ? `id="${id1}"` : ''} ${ek}>`; }
+function kur() {
+  const n = Number($('#howManySongsOnThisAlbum').value); $('#parcalar').innerHTML = '';
+  setTimeout(() => { $('#parcalar').innerHTML = Array.from({length: n}, (_, i) => { const t = i + 1, u = Math.random().toString(16).slice(2);
+    return `<fieldset id="js-track-table-${t}"><input name="title_${u}" class="uploadFileTitle track_${t}" placeholder="Track ${t} title">
+    <input type="file" name="file" id="js-track-upload-${t}">${radyo(t, 'feat_' + u, 'js-no-feat-' + t, 'js-add-feat-' + t)}
+    ${radyo(t, 'coversong_' + u, 'not_coversong_radio_button_' + t, 'coversong_radio_button_' + t)}
+    <input name="songwriter_real_name_first${t}"><input name="songwriter_real_name_middle${t}"><input name="songwriter_real_name_last${t}">
+    <select class="songwriter_real_name_role"><option value="">Role</option><option>Music and lyrics</option><option>Lyrics</option><option>Music</option></select>
+    ${radyo(t, 'explicit_' + u, 'js-not-explicit-radio-button-' + t, 'js-explicit-radio-button-' + t)}
+    ${radyo(t, 'instrumental_' + u, 'js-not-instrumental-radio-button-' + t, 'js-instrumental-radio-button-' + t)}
+    ${A.ai_yok ? '' : radyo(t, 'ai_gate_' + u, '', '', 'class="distroAiGate"')}</fieldset>`; }).join('');
+    $('#apple').innerHTML = Array.from({length: n}, (_, i) => [['performer', '<option value="Piano">Piyano</option><option value="Synthesizer">Sentezleyici</option>'], ['producer', '<option value="Producer">Prod&uuml;kt&ouml;r</option>']].map(([k, o]) =>
+      `<select id="track-${i + 1}-${k}-1-role"><option value="unselected">Bir rol</option>${o}</select><input id="track-${i + 1}-${k}-1-name">`).join('')).join('');
+    $$('#apple select, #apple input').forEach(e => e.addEventListener('change', () => { const ok = $$('#apple select, #apple input').every(x => x.value && x.value !== 'unselected');
+      $('#requirementsComponentapplemusic .status').className = ok && !A.apple_bozuk ? 'status' : 'status not-complete'; })); }, 150);
+}
+const BEYANLAR = [['areyousurepromoservices', 'I will not use any service that guarantees streams or playlist placement.'], ['areyousurerecorded', 'I recorded this music and am authorized to sell it.'],
+  ['areyousuretandc', 'I agree to the Distribution Agreement.']];
+function beyan() { const ek = $('#checkboxPreserveNonStandardCaps').checked ? [['areyousurenonstandardscaps', 'The capitalization is on purpose.']] : [];
+  $('#beyanlar').innerHTML = [...BEYANLAR, ...ek].map(([i, t]) => `<div><label><input type="checkbox" class="areyousure" id="${i}"> ${t}</label></div>`).join('')
+    + '<div class="gizli"><label><input type="checkbox" class="areyousure" id="areyousuresnap">Snap terms</label></div>'; }
+beyan();
+function gonder() {
+  const eksik = $$('#beyanlar div:not(.gizli) input').some(e => !e.checked) || $$('[id^=js-track-upload-]').some(e => !e.files.length) || !$('#artwork').files.length || !$('#release-date-dp').value;
+  if (eksik || A.ret) { $('#yer').innerHTML = `<div class="swal2-popup">${A.ret || 'Something is missing'}</div>`; return; }
+  if (A.odeme) { location.href = '/checkout/?plan=up'; return; }
+  const kayit = {tarih: $('#release-date-dp').value, album: $('#albumTitleInput').value, sanatci: $('#artistName').value, ekstra: $$('[name=extras]').filter(e => e.checked).map(e => e.value),
+    magaza: $$('.distroStore').filter(e => e.checked).length, magazalar: $$('.distroStore').filter(e => e.checked).map(e => e.value), alt: $('#subGenrePrimary').value, plak: $('#recordLabelLabel').value, harf: $('#checkboxPreserveNonStandardCaps').checked, roblox: $('#chkroblox').checked,
+    apple: $$('#apple select, #apple input').map(e => e.value).join('|'), tur: [$('#genrePrimary').value, $('#genreSecondary').value],
+    profil: ['spotifyArtistID', 'appleArtistID'].map(n => ($(`[name=${n}]:checked`) || {}).value), beyan: $$('.areyousure').filter(e => e.checked).map(e => e.id),
+    parcalar: $$('[id^=js-track-table-]').map(t => ({ad: t.querySelector('[name^=title_]').value, ses: t.querySelector('[type=file]').files[0].name,
+      boyut: t.querySelector('[type=file]').files[0].size, rol: t.querySelector('.songwriter_real_name_role').value,
+      ai: (t.querySelector('.distroAiGate:checked') || {}).value, enst: t.querySelector('[name^=instrumental_]:checked').value}))};
+  $('#uploadTable').remove(); let y = 0; const yer = $('#yer');
+  const t = setInterval(() => { y += 34; yer.textContent = `Uploading track 1: ${Math.min(y, 100)}%`;
+    if (y >= 100) { clearInterval(t); fetch('/sahte-kayit', {method: 'POST', body: JSON.stringify(kayit)}).then(() => { location.href = '/new/done/'; }); } }, 900);
+}
+</script></body></html>

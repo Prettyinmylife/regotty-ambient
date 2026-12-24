@@ -468,6 +468,9 @@ def test_studio_kaydi():
         liste.liste_kaydet("P1", "Deep Sleep · Soft Piano", "uyku", "L1", [_u(1), _u(4)])   # the same one again
         k = liste.kullanilmis_uriler()
         assert k == {_u(1): 1, _u(4): 1, _u(2): 1, _u(3): 1} and len(liste.studio_oku()["listeler"]) == 2
+        assert not liste.kullanilmis_kendi()
+        liste.liste_kaydet("P3", "Floating", "ambient", "L3", [_u(5)], kendi=[_u(8), _u(9), "çöp"])
+        assert liste.kullanilmis_kendi() == {_u(8): ["Floating"], _u(9): ["Floating"]}
         assert liste.engelle("Drake") == ["Drake"] and liste.engelle("drake") == ["drake"]
         assert liste.engelle("DRAKE", kaldir=True) == [] and liste.engelle("  ") == []
         assert (Path(d) / "_studio.json").exists()

@@ -1,3 +1,4 @@
+import { GOMULU } from '../gomulu';
 import React, { useEffect, useState } from 'react';
 import {
   Plug, LogIn, LogOut, Copy, Loader2, HardDrive, CircleCheck, CircleDashed, Archive, ShieldCheck, ExternalLink, FolderOpen,
@@ -52,7 +53,19 @@ export function Ayarlar() {
   const baglan = async () => {
     setBaglaniyor(true);
     const r = await api<{ url: string }>('/api/ambient/spotify/giris?json=1');
-    if (r.ok) window.location.href = r.veri.url;
+    if (r.ok && GOMULU) {                                                   // Spotify's page does not open in a frame: its own window
+      window.open(r.veri.url, '_blank', 'noopener');
+      bildir('Spotify penceresi açıldı: orada izin ver, sonra buraya dön', 'bilgi');
+      const son = Date.now() + 180000;
+      const bak = window.setInterval(async () => {
+        const d = await api<SpotifyDurum>('/api/ambient/spotify/durum');
+        if ((d.ok && d.veri.bagli) || Date.now() > son) {
+          window.clearInterval(bak);
+          setBaglaniyor(false);
+          if (d.ok && d.veri.bagli) { bildir('Spotify bağlandı', 'iyi'); void spotifyYenile(); }
+        }
+      }, 3000);
+    } else if (r.ok) window.location.href = r.veri.url;
     else { setBaglaniyor(false); bildir(r.veri.error ?? 'Bağlanılamadı', 'hata'); }
   };
   const cikis = async () => {

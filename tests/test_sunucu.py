@@ -80,6 +80,13 @@ def test_yayin_ve_kendi_parcalar():
         assert v["haftalik"] == {"gun": 7, "yuklenen": 1, "gurultu": 1}
         k, v, _ = iste(port, "GET", "/api/ambient/liste/kendi")
         assert k == 200 and [p["uri"] for p in v["kendi"]] == ["spotify:track:4uLU6hMCjMI75M1A2tKUQC"]
+        assert [p["no"] for p in v["bekleyen"]] == [2]                              # sent, no link yet: shown as waiting
+        with mock.patch.object(sunucu.spotify, "durum", return_value={"bagli": False}):
+            assert iste(port, "POST", "/api/ambient/liste/kendi/bul", {})[0] == 401
+        with mock.patch.object(sunucu.spotify, "durum", return_value={"bagli": True}), \
+                mock.patch.object(sunucu.otoyayin, "spotify_bul", return_value=3) as bul:
+            k, v, _ = iste(port, "POST", "/api/ambient/liste/kendi/bul", {})
+            assert k == 200 and v["bulunan"] == 3 and len(v["kendi"]) == 1 and bul.call_args.args == (60, 0)
         assert (d / "cikti" / "_yayin.json").exists()
         k, v, _ = iste(port, "GET", "/api/ambient/teslimler")                       # the state file is not a piece
         assert k == 200 and len(v["teslimler"]) == 2
@@ -255,18 +262,21 @@ def test_kayit_engel_ve_tekrar():
         assert v["kendi"][0]["tema"] == "piyano"
         k, v, _ = iste(port, "GET", "/api/ambient/liste/gecmis")
         sozlu = v.pop("sozluSanatcilar")
-        assert k == 200 and v == {"listeler": [], "kullanilan": 0, "engelli": []}
+        assert k == 200 and v == {"listeler": [], "kullanilan": 0, "kullanilanUriler": [], "kendiKullanilan": 0, "engelli": []}
         assert "drake" in sozlu and sozlu == sorted(sozlu)                           # the page cleans drafts of them
         k, v, _ = iste(port, "POST", "/api/ambient/liste/kaydet", {"ad": "Deep Sleep · Soft Piano", "tema": "uyku",
                                                                    "uris": [u(3), LINK]})       # mine is not counted
         assert k == 200 and v["kullanilan"] == 1 and v["listeler"][0]["parca"] == 1 and v["listeler"][0]["tema"] == "uyku"
+        assert v["kullanilanUriler"] == [u(3)] and v["kendiKullanilan"] == 1
+        k, v, _ = iste(port, "GET", "/api/ambient/liste/kendi")                      # mine leaves the list of unused ones
+        assert v["kendi"][0]["kullanildi"] == ["Deep Sleep · Soft Piano"]
         k, v, _ = iste(port, "POST", "/api/ambient/liste/engelle", {"sanatci": "Drake"})
         assert k == 200 and v["engelli"] == ["Drake"]
         govde = {"kaynak": "havuz", "tema": "uyku", "adet": 3, "mevcut": [{"uri": u(4)}],
                  "listeler": [[u(1), LINK, u(2), u(3)], [u(3), u(4)]]}
-        k, v, _ = iste(port, "POST", "/api/ambient/liste/otomatik", govde)       # u(3): in another playlist, so last
-        assert k == 200 and [p["uri"] for p in v["parcalar"]] == [u(1), u(2), u(3)]
-        assert any("yeniden kullanıldı" in n for n in v["notlar"])
+        k, v, _ = iste(port, "POST", "/api/ambient/liste/otomatik", govde)       # u(3): in another playlist, never again
+        assert k == 200 and [p["uri"] for p in v["parcalar"]] == [u(1), u(2)]
+        assert not any("yeniden kullanıldı" in n for n in v["notlar"]) and any("başka bir listende" in n for n in v["notlar"])
         govde["digerTaslaklar"] = [u(1)]                                           # and one in another draft
         k, v, _ = iste(port, "POST", "/api/ambient/liste/otomatik", {**govde, "adet": 1})
         assert [p["uri"] for p in v["parcalar"]] == [u(2)]
@@ -277,6 +287,13 @@ def test_kayit_engel_ve_tekrar():
         assert k == 200
         k, v, _ = iste(port, "GET", "/api/ambient/liste/gecmis")
         assert [x["id"] for x in v["listeler"]] == ["elle:uyku:Deep Sleep · Soft Piano", "P9"] and v["kullanilan"] == 11
+        with mock.patch.object(spotify, "liste_olustur", return_value={"id": "P10", "link": "L10", "eklenen": 2}) as yap:
+            k, v, _ = iste(port, "POST", "/api/ambient/liste/olustur", {"ad": "White Noise · Fan Hum", "tema": "gurultu",
+                                                                        "uris": [u(30), u(12)]})
+            assert k == 409 and v["kullanilmis"] == [u(12)] and not yap.called          # used once: refused
+            k, v, _ = iste(port, "POST", "/api/ambient/liste/olustur", {"ad": "White Noise · Fan Hum", "tema": "gurultu",
+                                                                        "uris": [u(30), LINK]})
+            assert k == 409 and not yap.called                                         # so is your own used track
         k, v, _ = iste(port, "POST", "/api/ambient/liste/engelle", {"sanatci": "drake", "kaldir": True})
         assert v["engelli"] == []
         k, v, _ = iste(port, "POST", "/api/ambient/liste/engelle", {"sanatci": ""})
@@ -326,6 +343,40 @@ def test_otoyayin_uclari():
         assert k == 200 and v["satirlar"] == []
         k, v, _ = iste(port, "POST", "/api/ambient/otoyayin/yeniden", {"id": "yok"})
         assert k == 404
+
+
+def test_distrokid_uclari():
+    import distrokid_yayin as dk
+    import otoyayin
+    u = "/api/ambient/distrokid"
+    with sunucu_ac() as (port, d), mock.patch.object(otoyayin, "AYAR_DOSYA", d / "ayarlar.json"), \
+            mock.patch.object(ayarlar, "GECICI", d / "gecici"):
+        k, v, _ = iste(port, "GET", u)
+        assert k == 200 and v["albumler"] == [] and v["form"] is None and "kapalı" in v["eksik"] and "beyanlar" not in v["ayar"]
+        k, v, _ = iste(port, "POST", u + "/ayar", {"besteci": "Tek"})
+        assert k == 400 and "soyad" in v["error"]
+        k, v, _ = iste(port, "POST", u + "/ayar", {"besteci": "Ada Lovelace", "sanatci": "Far Field", "aktif": True, "parca_min": 11})
+        assert k == 200 and v["ayar"]["parca_min"] == 11 and v["eksik"] == ["form henüz okunmadı"]
+        k, v, _ = iste(port, "POST", u + "/baslat", {"simdi": True})           # not ready: refused, nothing started
+        assert k == 400 and "form" in v["error"]
+        dk.form_dosyasi().parent.mkdir(parents=True, exist_ok=True)
+        dk.form_dosyasi().write_text(json.dumps({"tarih": "x", "tamam": True, "beyanlar": [{"id": "areyousuretandc", "metin": "I agree."}]}), encoding="utf-8")
+        k, v, _ = iste(port, "GET", u)
+        assert v["beyanlar"] == [{"id": "areyousuretandc", "metin": "I agree.", "onayli": False}] and v["eksik"] == ["onaylanmamış beyan var"]
+        k, v, _ = iste(port, "POST", u + "/beyan", {"onay": {"areyousuretandc": "I do not agree."}})
+        assert k == 400
+        k, v, _ = iste(port, "POST", u + "/beyan", {"onay": {"areyousuretandc": "I agree."}})
+        assert k == 200 and v["beyanlar"][0]["onayli"] and v["eksik"] == []
+        otoyayin.album_guncelle({"id": "dk-1", "hat": "distrokid", "profil": "ambient", "durum": "durdu", "tarih": "2026-12-17", "ad": "X",
+                                 "sanatci": "Far Field", "plan": []})
+        k, v, _ = iste(port, "GET", u)
+        assert [x["id"] for x in v["albumler"]] == ["dk-1"]
+        k, v, _ = iste(port, "GET", "/api/ambient/otoyayin")                   # not in RouteNote's tab
+        assert v["albumler"] == []
+        k, v, _ = iste(port, "POST", u + "/vazgec", {"id": "dk-1"})
+        assert k == 200 and v["albumler"][0]["durum"] == "iptal"
+        for uc, g, beklenen in (("pencere", {"islem": "sil"}, 400), ("yeniden", {"id": "yok"}, 404), ("vazgec", {"id": "dk-1"}, 404), ("yok", {}, 404)):
+            assert iste(port, "POST", f"{u}/{uc}", g)[0] == beklenen, uc
 
 
 if __name__ == "__main__":

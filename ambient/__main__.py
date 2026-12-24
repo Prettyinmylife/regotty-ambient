@@ -8,6 +8,8 @@
   python -m ambient durum                     kutuphane hazir mi, hangi eklentiler bulundu
   python -m ambient otomatik [--profil uyku --simdi] [--plan]   otomatik yayin: sirasi gelen profile 10 parcalik
                                               album uret, paketle, RouteNote'a gonder (bkz. ambient/otoyayin.py)
+  python -m ambient distrokid [--simdi] [--plan]   ayni sey DistroKid icin: 10-15 parcalik ambient album
+                                              (bkz. ambient/distrokid_yayin.py)
 
 Tarzlar: piyano (Sakin Piyano), solo (Solo Piyano), uyku (Derin Uyku), uzay (Uzay / Dron), doga (Doga & Meditasyon),
 sinema (Sinematik), kristal (Kristal / Kis), meditasyon, lofi (Lo-fi Sakin), kayip (Uzayda Kaybolmus)
@@ -66,6 +68,9 @@ def main():
     elif komut == "otomatik":
         import otoyayin
         sys.exit(otoyayin.main(arg))
+    elif komut == "distrokid":
+        import distrokid_yayin
+        sys.exit(distrokid_yayin.main(arg))
     else:
         print(__doc__)
         sys.exit(2)

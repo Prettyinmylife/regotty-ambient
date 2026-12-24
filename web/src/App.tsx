@@ -1,12 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   LayoutDashboard, WandSparkles, Library, ListMusic, Rocket, Settings, Play, Pause, X, Moon, CircleCheck, TriangleAlert, Info,
-  CalendarClock,
+  CalendarClock, Disc3,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { VeriSaglayici, useVeri, SEKMELER } from './baglam';
 import type { SekmeK } from './baglam';
 import { api, sureYaz } from './ortak/api';
+import { GOMULU, rebornaSoyle, rebornDinle } from './gomulu';
 import { DalgaOnizleme, IsAdimlari } from './ortak/bilesenler';
 import { Panel } from './sekmeler/Panel';
 import { Atolye } from './sekmeler/Atolye';
@@ -14,9 +15,10 @@ import { Kutuphane } from './sekmeler/Kutuphane';
 import { Studio } from './sekmeler/Studio';
 import { YayinSekmesi } from './sekmeler/Yayin';
 import { Otomatik } from './sekmeler/Otomatik';
+import { DistroKid } from './sekmeler/DistroKid';
 import { Ayarlar } from './sekmeler/Ayarlar';
 
-// Ambient Atölye: the shell around the seven tabs (hash routes #/panel ... #/ayarlar), the player at the bottom and the
+// Ambient Atölye: the shell around the eight tabs (hash routes #/panel ... #/ayarlar), the player at the bottom and the
 // messages. Composed by rules, played on real instrument recordings, no AI model anywhere; Playlist Studio builds
 // playlists in your own Spotify account only.
 
@@ -27,6 +29,7 @@ const BOLUMLER: Record<SekmeK, { ad: string; ikon: LucideIcon; alt: string }> = 
   studio: { ad: 'Playlist Studio', ikon: ListMusic, alt: 'Kendi Spotify hesabında, tanınmış parçaların arasına kendi parçaların' },
   yayin: { ad: 'Yayın', ikon: Rocket, alt: 'Her parçanın yolu: üretildi → paketlendi → yüklendi → yayında' },
   otomatik: { ad: 'Otomatik yayın', ikon: CalendarClock, alt: "Uyku, ambient ve beyaz gürültü: her profil kendi sanatçısıyla, sırası gelince 10 parçalık albüm RouteNote'a" },
+  distrokid: { ad: 'DistroKid', ikon: Disc3, alt: "10-15 parçalık ambient albümler: yapılır, paketlenir, DistroKid'e gönderilir" },
   ayarlar: { ad: 'Ayarlar', ikon: Settings, alt: 'Spotify bağlantısı, klasörler ve eklentiler' },
 };
 
@@ -104,6 +107,8 @@ function Oynatici() {
     return () => { iptal = true; };
   }, [calan]);
 
+  useEffect(() => rebornDinle(() => ses.current?.pause()), []);
+
   const oran = sure ? zaman / sure : 0;
   return (
     <>
@@ -134,7 +139,7 @@ function Oynatici() {
     )}
       <audio
         ref={ses} className="hidden"
-        onPlay={() => setCaliyor(true)} onPause={() => setCaliyor(false)} onEnded={() => setCaliyor(false)}
+        onPlay={() => { setCaliyor(true); rebornaSoyle({ tur: 'caliyor' }); }} onPause={() => setCaliyor(false)} onEnded={() => setCaliyor(false)}
         onTimeUpdate={(e) => setZaman(e.currentTarget.currentTime)}
         onLoadedMetadata={(e) => { if (Number.isFinite(e.currentTarget.duration)) setSure(e.currentTarget.duration); }}
       />
@@ -168,6 +173,7 @@ function Kabuk() {
 
   useEffect(() => {                                                       // a new tab: its title read out, focus there
     document.title = `${b.ad} · Ambient Atölye`;
+    rebornaSoyle({ tur: 'sekme', sekme });
     if (ilk.current) { ilk.current = false; return; }
     baslik.current?.focus({ preventScroll: true });
     window.scrollTo({ top: 0 });
@@ -187,7 +193,7 @@ function Kabuk() {
       <a href="#icerik" className="gorunmez focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 dugme" onClick={(e) => { e.preventDefault(); baslik.current?.focus(); }}>
         İçeriğe geç
       </a>
-      <aside className="hidden md:flex w-60 shrink-0 flex-col gap-6 sticky top-0 h-screen p-4 border-r border-white/5">
+      {!GOMULU && <aside className="hidden md:flex w-60 shrink-0 flex-col gap-6 sticky top-0 h-screen p-4 border-r border-white/5">
         <div className="flex items-center gap-2.5 px-2 pt-1">
           <div className="w-8 h-8 rounded-xl grid place-items-center isik-dugum border" aria-hidden><Moon size={16} className="vurgu" /></div>
           <div>
@@ -197,15 +203,15 @@ function Kabuk() {
         </div>
         <Gezinti />
         <YanDurum />
-      </aside>
+      </aside>}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="md:hidden sticky top-0 z-30 bg-[rgba(7,8,13,0.85)] backdrop-blur-xl border-b border-white/5">
+        {!GOMULU && <header className="md:hidden sticky top-0 z-30 bg-[rgba(7,8,13,0.85)] backdrop-blur-xl border-b border-white/5">
           <div className="flex items-center gap-2 px-4 pt-3 pb-2">
             <Moon size={16} className="vurgu" aria-hidden />
             <span className="text-sm font-semibold">Ambient Atölye</span>
           </div>
           <Gezinti yatay />
-        </header>
+        </header>}
         <main id="icerik" className="flex-1 w-full max-w-6xl mx-auto px-4 md:px-8 py-6 md:py-9">
           <div className="mb-6 md:mb-8">
             <h1 ref={baslik} tabIndex={-1} className="text-2xl md:text-[28px] font-semibold tracking-tight outline-none">{b.ad}</h1>
@@ -217,6 +223,7 @@ function Kabuk() {
           {sekme === 'studio' && <Studio />}
           {sekme === 'yayin' && <YayinSekmesi />}
           {sekme === 'otomatik' && <Otomatik />}
+          {sekme === 'distrokid' && <DistroKid />}
           {sekme === 'ayarlar' && <Ayarlar />}
         </main>
         <Oynatici />

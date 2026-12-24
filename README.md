@@ -17,8 +17,9 @@ her zaman aynı parçayı verir (gerçek eklentilerin bıraktığı çok küçü
   PKCE ile; depoda ve ayarlarda hiçbir sır yok
 - **Otomatik yayın:** uyku, ambient ve beyaz gürültü; her biri kendi RouteNote sanatçısıyla, sırası gelince 10
   parçalık albüm yapılıp RouteNote'a gönderilir. Spotify'a çıkınca parçalar yalnızca kendi türünün playlistlerine girer
-- Tarayıcı arayüzü (yedi sekme: Panel, Atölye, Kütüphane, Playlist Studio, Yayın, Otomatik yayın, Ayarlar) ve komut
-  satırı
+- **DistroKid:** 10–15 parçalık ambient albümler, RouteNote'tan bağımsız kendi sırasıyla yapılıp DistroKid'e gönderilir
+- Tarayıcı arayüzü (sekiz sekme: Panel, Atölye, Kütüphane, Playlist Studio, Yayın, Otomatik yayın, DistroKid, Ayarlar)
+  ve komut satırı
 
 ## Tarzlar
 
@@ -89,7 +90,7 @@ cd regotty-ambient
 Windows'ta **`baslat.bat`**, macOS/Linux'ta `./baslat.sh`. Tarayıcıda http://127.0.0.1:8765 açılır. Spotify girişi
 `localhost` adresini kabul etmediği için sayfayı bu adresle kullan.
 
-Yedi sekme var; `Alt+1` … `Alt+7` ile de geçilir:
+Sekiz sekme var; `Alt+1` … `Alt+8` ile de geçilir:
 
 | Sekme | Ne var |
 |---|---|
@@ -99,6 +100,7 @@ Yedi sekme var; `Alt+1` … `Alt+7` ile de geçilir:
 | **Playlist Studio** | Kendi Spotify hesabında sandviç listesi kurmak; bkz. [Playlist Studio ve Spotify](#playlist-studio-ve-spotify) |
 | **Yayın** | Her parçanın yolu: üretildi → paketlendi → dağıtımcıya yüklendi → yayında. Spotify linkini buraya yapıştırınca parça "yayında" olur ve Playlist Studio'da görünür. Haftalık yükleme sayacı ve spam uyarısı |
 | **Otomatik yayın** | Üç profil (uyku, ambient, beyaz gürültü), RouteNote penceresi, zamanlayıcı, albümler ve günlükleri; bkz. [Otomatik yayın](#otomatik-yayın-routenote) |
+| **DistroKid** | Ambient albümlerin DistroKid hattı: kurulum adımları, ayarlar, onayladığın beyanlar, zamanlayıcı, albümler; bkz. [DistroKid](#distrokid) |
 | **Ayarlar** | Spotify Client ID, bağlan / çıkış, sistem durumu (kütüphane, ffmpeg, eklentiler) |
 
 Bir parça kabaca kendi süresi kadar sürede hazırlanır; eklentisiz daha hızlıdır. Sayfayı kapatabilirsin, iş arkada sürer.
@@ -217,17 +219,22 @@ var:
   şarkıları o yakalar. Her tür taslağı açılırken bunlardan ve engellediğin sanatçılardan temizlenir. Spotify artık tür
   ya da "enstrümantal mı" bilgisi vermediği için bu bir tahmindir. Kaçan olursa listede **sözlü?** işareti, **sözlü görüneni çıkar** düğmesi ve satırdaki **engelle**
   düğmesi var. Engellenen sanatçı bir daha hiçbir türde alınmaz; engel Studio'dan kaldırılabilir.
-- **Listeler arasında tekrar yok:** Spotify'a gönderdiğin (ya da URI listesini kopyaladığın) listelerin tanınmış
-  parçaları ve öteki türlerin taslakları önce atlanır. Yeni parça kalmayınca eski parçalar yeniden kullanılır ve Studio
-  kaç tanesinin tekrar olduğunu yazar.
+- **Listeler arasında tekrar yok:** Spotify'a gönderdiğin (ya da URI listesini kopyaladığın) bir listedeki hiçbir şarkı,
+  tanınmış ya da senin, bir daha hiçbir listeye konmaz. Otomatik doldurma onları almaz, taslaktan çıkarır ve elle
+  eklenmelerine izin vermez. Sunucu da böyle bir listeyi kurmayı reddeder. Öteki türlerin taslakları da önce atlanır.
+  Yeni parça yetmezse liste eksik kalır ve Studio bunu yazar.
+- **Kendi parçaların sırayla:** bir listeye konan parçan "Kendi parçaların" listesinde gri görünür, hangi listede
+  olduğu yazar ve seçilemez. Sıradaki listeye henüz kullanılmamış parçaların girer. Liste oluşunca taslak boşalır;
+  tür ayarları, kapak stili ve uzunluk kalır.
 - Kaç parça gerektiği liste uzunluğundan hesaplanır (ör. 200 şarkı ve yayında 4 parça için 196 tanınmış parça).
 - **Süre hedefi:** her boş yer için kalan süreden kısa olan parça önce kenara konur, yani uzun parçalar önce girer. Liste
   dolunca toplam süre hedefe ulaşmış olur; yeterince uzun parça yoksa Studio kaç dakika eksik kaldığını yazar.
-- Bu kurallardan bazıları yalnızca yeni parça kalmayınca gevşer, her seferinde bir tanesi ve şu sırayla:
+- Bu kurallardan ikisi yalnızca yeni parça kalmayınca gevşer, her seferinde bir tanesi ve şu sırayla:
   1. **Sanatçı sınırı:** önce sanatçı başına en çok 2 parça alınır. Yeni sanatçı kalmazsa her 40 şarkı için 1 parça
      (200 şarkıda en çok 5) olur. Bazı türlerde (ör. beyaz gürültü) az sayıda sanatçı yüzlerce parça çıkarıyor.
   2. **Süre:** kısa parçalar da alınır.
-  3. **Tekrar:** başka listelerindeki parçalar yeniden kullanılır.
+
+  Tekrar kuralı hiç gevşemez.
 
   Gevşeyen her kuralı ve kaç parçayı etkilediğini Studio notlarda yazar.
 - Spotify geçici bir hata (5xx) verirse okuma istekleri birkaç kez yeniden denenir; yazma istekleri (liste kurma) hiç
@@ -351,6 +358,51 @@ Hesabın ve sanatçı profillerin için risk sende; aralık sekmeden büyütüle
 Gereken: Chrome ve Playwright (`pip install -r requirements.txt` kurar). Playwright tarayıcı indirmez, açık Chrome
 penceresine bağlanır.
 
+## DistroKid
+
+Otomatik yayının ikinci hattı: tek sanatçı, **10–15 parçalık ambient albümler**. Parça üretimi, AI izi kontrolü, kapak,
+paket ve Spotify'da bulma RouteNote'takiyle aynıdır. Sırası, ayarları (`ayarlar.json` › `DISTROKID`) ve zamanlayıcısı
+ayrıdır; birinde takılan albüm öbürünü durdurmaz.
+
+> **Risk:** DistroKid'in kullanım şartları siteye script ya da robotla erişmeyi yasaklıyor ve hesabı haber vermeden
+> kapatabileceğini söylüyor. Otomatik gönderim bu riski taşır. "Done'a sistem bassın" kapatılırsa son adım sana kalır,
+> ama formu yine sistem doldurur. Riske girmemek için paketteki `DISTROKID.txt` ile elle yükleyebilirsin.
+
+**Kurulum (DistroKid sekmesi, bir kez):**
+1. **DistroKid penceresini aç**: ayrı bir Chrome profili (`.gecici/distrokid_chrome`). Girişi, kodu ve CAPTCHA'yı sen
+   yaparsın; pencere açık kalır.
+2. Sanatçı adını DistroKid'deki gibi, besteciyi gerçek yasal adınla gir ve kaydet. Sanatçının Spotify profili yoksa "yeni
+   profil açılsın"ı işaretle; aynı adda birden çok sanatçı varsa Spotify linkini gir.
+3. **Formu oku**: alanlar, planın izinleri, sanatçı ve beyanlar senin hesabında okunur. Hiçbir şey gönderilmez.
+4. **Beyanlar:** DistroKid'in formun sonunda senin adına istediği sözler. Yalnızca metnini okuyup onayladıkların
+   işaretlenir. Metin değişirse ya da yeni bir beyan çıkarsa sistem durur ve sana sorar.
+5. **Şimdi bir albüm yap ve gönder** ya da zamanlayıcı ("regotty-ambient DistroKid", her saat; varsayılan 3 günde bir
+   albüm).
+
+**Göndermeden önce ve sonra:**
+- Yayın tarihi gönderildiği gündür (formun izin verdiği en erken gün).
+- **Ücretli ekler hep kapalıdır.** "Shazam" kutusu mağaza gibi durur ama ücretlidir (parça başına yıllık); o da kapalı
+  kalır. Formda ödenecek tutar 0 değilse gönderilmez. Ayrıca hak beyanı isteyen Snapchat ve Roblox işaretlenmez.
+- Bir mağazada aynı adda birden çok sanatçı varsa hangisinin sen olduğunu ayarlarda seçersin: var olan profil, yeni
+  profil ya da "bu mağazaya gitmesin". Apple Music bazı adlarda yeni sanatçıya izin vermez; o zaman son seçenek kalır.
+- DistroKid'de taslak yoktur: form her seferinde baştan doldurulur, sonra bütünüyle geri okunup paketle karşılaştırılır.
+  Tek fark varsa gönderilmez.
+- Ücretli eklerin hepsi kapatılır ve kapalı olduğu doğrulanır. Ödeme / plan yükseltme sayfası açılırsa durur.
+- Her denemeden önce "My Music"e bakılır: aynı adlı yayın varsa ikinci kez gönderilmez. Done'a basılıp sonuç
+  görünmezse yalnızca yeniden bakılır; **Gitmemiş, yeniden gönder** kararı senindir.
+- Giriş yoksa, sanatçı hesapta ya da Spotify'da belirsizse, bir alan bulunamazsa, DistroKid uyarı verirse durur. Üç kez
+  duran albüm **Yeniden dene**'yi bekler; **Vazgeç** sırayı sonraki albüme açar.
+
+Beyan edilenler: özgün kayıt (cover değil), enstrümantal, explicit değil, AI hayır, söz / beste sende (rol: Music), Apple
+Music'te icracı ve yapımcı sanatçının kendisi. Tür: Ambient varsa o, yoksa Electronic (alt tür Ambient); ikincisi New Age.
+Önizleme başlangıcı forma girilmez, `DISTROKID.txt`'te yazar.
+
+```bash
+python -m ambient distrokid             # sırası geldiyse: albüm yap, paketle, gönder
+python -m ambient distrokid --simdi     # şimdi yeni bir albüm (ya da yarım kalanı sürdür)
+python -m ambient distrokid --plan      # eksikler ve sıradaki günler
+```
+
 ## Ayarlar
 
 Ortam değişkenleriyle ya da depo kökünde bir `ayarlar.json` ile değiştirilir (`ayarlar.ornek.json`'ı kopyala):
@@ -382,6 +434,9 @@ Ortam değişkenleriyle ya da depo kökünde bir `ayarlar.json` ile değiştiril
 | `ambient/profil.py` | Otomatik yayının üç profili: tarzlar, albüm planı (10 farklı parça), albüm adı, hangi gün hangi profil |
 | `ambient/otoyayin.py` | Otomatik yayın: üret → paketle → RouteNote → Spotify'da bul; ayarlar, durum, kilit, Windows zamanlayıcısı |
 | `ambient/yayin/routenote.py` | RouteNote'un kendi sayfalarını kendi Chrome pencerende doldurur (Playwright), kaldığı adımdan sürer, isteniyorsa Distribute'a basar |
+| `ambient/distrokid_yayin.py` | DistroKid hattı: 10–15 parçalık ambient albüm → paket → DistroKid; ayarlar, beyan onayları, sıra |
+| `ambient/yayin/distrokid.py` | DistroKid'in yükleme formunu kendi Chrome pencerende doldurur, geri okuyup doğrular, gönderir, My Music'te arar; bütün alan adları dosyanın başında |
+| `ambient/yayin/distrokid_paket.py` | Yayın paketini DistroKid'e çevirir: `distrokid.json` ve `DISTROKID.txt` |
 | `ambient/spotify.py` | Spotify Web API istemcisi: PKCE girişi, anahtar yenileme, 429'da bekleme, liste kurma, 100'erli parça ekleme, kapak yükleme, otomatik doldurma için arama ve popüler listeler |
 | `ambient/sunucu.py` + `web/` | Arayüz: sekmeli React sayfası (`web/dist` derlenmiş hâliyle depoda) ve onu sunan küçük Python sunucusu |
 
@@ -391,7 +446,7 @@ Ortam değişkenleriyle ya da depo kökünde bir `ayarlar.json` ile değiştiril
 ## Yayınlarken
 
 - Paket kendisi hiçbir yere yüklemez. Yüklemeyi sen yaparsın ya da [Otomatik yayın](#otomatik-yayın-routenote) senin
-  RouteNote hesabına, senin açtığın pencerede yapar.
+  RouteNote hesabına, [DistroKid](#distrokid) hattı DistroKid hesabına, senin açtığın pencerede yapar.
 - Yapay zekâ beyanı: üretken AI modeli kullanılmadı. Müzikli parçalarda kural tabanlı beste + gerçek kayıtlar,
   gürültü parçalarında sentezlenmiş gürültü / doğa sesi (açık DSP). Paket hangisinin geçerli olduğunu parçaya göre
   yazar. Formdaki "Ses" satırı parçanın gerçekten hangi araçlarla yapıldığını (eklenti ya da dahili eşdeğer) yazar.
@@ -408,15 +463,16 @@ Ortam değişkenleriyle ya da depo kökünde bir `ayarlar.json` ile değiştiril
 python tests/hepsi.py     # bütün testler; pytest, ses kaydı ya da Spotify hesabı gerekmez
 ```
 
-Son çalıştırma: **73 test geçti, 0 kaldı.**
+Son çalıştırma (24 Aralık 2026): **88 test geçti, 0 kaldı.** DistroKid sürücüsünün beş testi Chrome ister, ~3 dakika sürer.
 
 | Dosya | Test | Neyi doğrular |
 |---|---|---|
 | `tests/test_desenler.py` | 6 | Yeni melodi yazıcıları, notalar düzeyinde: aynı tohum aynı parça, nota aralığı, akor uyumu, sakinlik, çeşitlilik, faz kayması, Euclid deseni |
-| `tests/test_liste.py` | 26 | Sandviç kuralları 400 rastgele durumda (baş / son koruması, en az aralık, aynı sanatçı yok, tekrar yok, oran), kilitler, eşit aralık, aynı tohum aynı sıra, liste uzunluğu ve kesme sırası, yasak kelimeler, kapak boyutu, ikonlu ve rüya kapakları (her türe ayrı ikon, her sahne ve figür, aynı tohum aynı kapak), rüya albüm kapağı (baskı / tam, kâğıt rengi, aynı tohum aynı kapak), yayın durumları; otomatik doldurma: hedef sayı, havuz sıralaması, seçim kuralları, tema tahmini, sözlü parça ve liste adı süzgeci, engelli sanatçı, kullanılmış parçanın sona kalması, süre hedefi (önce uzun parçalar) ve kuralların sırayla gevşemesi, Studio kaydı |
+| `tests/test_liste.py` | 26 | Sandviç kuralları 400 rastgele durumda (baş / son koruması, en az aralık, aynı sanatçı yok, tekrar yok, oran), kilitler, eşit aralık, aynı tohum aynı sıra, liste uzunluğu ve kesme sırası, yasak kelimeler, kapak boyutu, ikonlu ve rüya kapakları (her türe ayrı ikon, her sahne ve figür, aynı tohum aynı kapak), rüya albüm kapağı (baskı / tam, kâğıt rengi, aynı tohum aynı kapak), yayın durumları; otomatik doldurma: hedef sayı, havuz sıralaması, seçim kuralları, tema tahmini, sözlü parça ve liste adı süzgeci, engelli sanatçı, kullanılmış parçanın sona kalması, süre hedefi (önce uzun parçalar) ve kuralların sırayla gevşemesi, Studio kaydı (tanınmış parçalar ve listeye konan kendi parçaların) |
 | `tests/test_spotify.py` | 21 | `requests` taklit edilir, gerçek Spotify'a gidilmez: PKCE (RFC 7636 örneği), giriş, anahtar yenileme, 401'de bir kez yenileyip yeniden deneme, 429'da `Retry-After` kadar bekleme, 403 mesajı, 100'erli ekleme, kapak yükleme, popüler liste arama (sözlü adlı listeler gizlenir), aramadan ve havuzdan doldurma, paralel bakış ve 429, sözlü ve kullanılmış parçaların atlanması, 5xx'te yalnızca okumanın yeniden denenmesi, sanatçı zinciri (bir sanatçıya iki kez uğranmaz, sanatçı başına sınır, uygun olmayan sanatçı girmez, aynı tohum aynı yol, başka tohum başka yol, çıkmazda görülenden sürer) |
-| `tests/test_sunucu.py` | 11 | Arayüz sunucusu geçici klasörlerde, gerçek HTTP ile: uç noktalar, Spotify yönlendirmeleri, liste kurma, yayın durumları, otomatik doldurma (429'da ve 5xx'te bulunanlar korunur, süre hedefi), liste uzunluğu, kurulan listelerin kaydı, sanatçı engeli ve tekrarın sona kalması, otomatik yayın uçları (ayar doğrulama, hazır olmayan profil, günlük yolu), zincirle doldurma |
-| `tests/test_otoyayin.py` | 9 | Üretici, paketleyici ve RouteNote taklit edilir: albüm planı (10 farklı parça, uyku tarzı ambient'e girmez, gürültüde her tür, 2 dk altı yok), albüm adı, hangi gün hangi profil, ayarlar (aynı sanatçı iki profilde olmaz, marka adı olmaz), baştan sona bir çalışma (AI izi şüpheli parça yeniden yapılır, paket ve form, yeni profil bir kez), duran albümün aynı yerden sürmesi, Spotify'da bulunan parçanın yalnızca kendi türüne girmesi, tür dışı tanınmış parçalar, RouteNote paketinin okunması |
+| `tests/test_sunucu.py` | 12 | Arayüz sunucusu geçici klasörlerde, gerçek HTTP ile: uç noktalar, Spotify yönlendirmeleri, liste kurma, yayın durumları, otomatik doldurma (429'da ve 5xx'te bulunanlar korunur, süre hedefi), liste uzunluğu, kurulan listelerin kaydı, sanatçı engeli ve tekrarın sona kalması, otomatik yayın uçları (ayar doğrulama, hazır olmayan profil, günlük yolu), zincirle doldurma |
+| `tests/test_otoyayin.py` | 10 | Üretici, paketleyici ve RouteNote taklit edilir: albüm planı (10 farklı parça, uyku tarzı ambient'e girmez, gürültüde her tür, 2 dk altı yok), albüm adı, hangi gün hangi profil, ayarlar (aynı sanatçı iki profilde olmaz, marka adı olmaz), baştan sona bir çalışma (AI izi şüpheli parça yeniden yapılır, paket ve form, yeni profil bir kez), duran albümün aynı yerden sürmesi, Spotify'da bulunan parçanın yalnızca kendi türüne girmesi, aramada henüz görünmeyen albümün sanatçı sayfasından bulunması, tür dışı tanınmış parçalar, RouteNote paketinin okunması |
+| `tests/test_distrokid.py` | 13 | Ayarlar, beyan onayları, sıra (RouteNote'tan bağımsız), paket, baştan sona bir çalışma, üç duruş, belirsiz gönderim; sürücü gerçek Chrome'da, DistroKid'in yerine konan bir deneme formunda (`tests/distrokid_sahte.html`): 12 parçalık gönderim, ücretli ekler kapalı, onaysız beyan / ödeme sayfası / ikinci gönderim / yanlış sanatçı durdurur. Gerçek formda da çalıştı (Aralık 2026). DistroKid formu değiştirirse alan adları eskiyebilir; "Formu oku" kendi hesabında doğrular |
 
 Testlerin dışında elle ölçülüp doğrulananlar:
 
@@ -490,6 +546,10 @@ npm run build    # web/dist'i yeniden yazar
 ```
 
 Arayüzü kullanmak için Node gerekmez; derlenmiş hâli `web/dist` içinde.
+
+**Reborn içinde:** Sayfa `?gomulu=1` ile açılınca (Reborn'un sol menüsü böyle açar) kendi menüsünü gizler, Reborn'un
+renklerini kullanır ve onunla haberleşir: sekme değişince menü de değişir, aynı anda tek çalar çalar. Kod: `web/src/gomulu.ts`,
+renkler `web/src/tema.css` içinde `html.gomulu`. Tek başına açılınca hiçbir şey değişmez.
 
 ## Sorun giderme
 

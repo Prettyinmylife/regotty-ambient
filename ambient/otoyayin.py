@@ -148,6 +148,11 @@ def durum_oku():
         return {"albumler": []}
 
 
+def rn_albumleri(v=None):
+    """RouteNote's albums; the DistroKid line's (distrokid_yayin.py, "hat") are in the same file but not its concern"""
+    return [x for x in (v or durum_oku())["albumler"] if not x.get("hat")]
+
+
 def durum_yaz(v):
     f = durum_dosyasi()
     f.parent.mkdir(parents=True, exist_ok=True)
@@ -371,8 +376,7 @@ def ilerlet(album, a):
 
 def acik_album(v=None):
     """the album started and not finished (carried on before a new one), if any"""
-    v = v or durum_oku()
-    return next((x for x in v["albumler"] if x["durum"] not in BITMIS), None)
+    return next((x for x in rn_albumleri(v) if x["durum"] not in BITMIS), None)
 
 
 def calistir(profil_adi=None, simdi=False, zamanli=False, bugun=None):
@@ -395,11 +399,11 @@ def calistir(profil_adi=None, simdi=False, zamanli=False, bugun=None):
             if profil_adi:
                 if eksikler(a, profil_adi):
                     return f"{profil.PROFILLER[profil_adi]['ad']}: " + ", ".join(eksikler(a, profil_adi))
-                if not simdi and profil.vadesi_gelen(durum_oku()["albumler"], [profil_adi], bugun, a["aralik"]) is None:
+                if not simdi and profil.vadesi_gelen(rn_albumleri(), [profil_adi], bugun, a["aralik"]) is None:
                     return f"{profil.PROFILLER[profil_adi]['ad']}: sırası gelmedi"
                 album = yeni_album(a, profil_adi, bugun)
             else:
-                k = profil.vadesi_gelen(durum_oku()["albumler"], aktifler(a), bugun, a["aralik"])
+                k = profil.vadesi_gelen(rn_albumleri(), aktifler(a), bugun, a["aralik"])
                 if k:
                     album = yeni_album(a, k, bugun)
         if album:
@@ -417,7 +421,8 @@ def calistir(profil_adi=None, simdi=False, zamanli=False, bugun=None):
 # ---- the tracks on Spotify -> the playlists of their type ---------------------------------------------------------
 def spotify_bul(en_cok=30, gun=1, simdi=None):
     """the sent albums' tracks looked up on Spotify (a day after sending, read-only search by title and artist); a
-    track found is marked out, with its link -- Playlist Studio then puts it in its profile's playlists only"""
+    track found is marked out, with its link -- Playlist Studio then puts it in its profile's playlists only. Several
+    artists can share a name: a result from another album is not yours"""
     import spotify
     if not spotify.durum()["bagli"]:
         return 0
@@ -432,6 +437,7 @@ def spotify_bul(en_cok=30, gun=1, simdi=None):
                 continue
         except (KeyError, ValueError):
             continue
+        eksik = []
         for x in album["plan"]:
             r = yayin.get(str(x.get("no")), {})
             if not x.get("no") or r.get("spotify_uri") or sorulan >= en_cok:
@@ -440,10 +446,44 @@ def spotify_bul(en_cok=30, gun=1, simdi=None):
             ad = x.get("baslik") or ""
             for p in spotify.ara(f'track:"{ad}" artist:"{album["sanatci"]}"', limit=5):
                 if (p.get("ad") or "").casefold() == ad.casefold() and \
-                        album["sanatci"].casefold() in {s.casefold() for s in p.get("sanatcilar") or []}:
+                        album["sanatci"].casefold() in {s.casefold() for s in p.get("sanatcilar") or []} and \
+                        (p.get("album") or album["ad"]).casefold() == album["ad"].casefold():
                     liste.yayin_guncelle(x["no"], spotify=p["uri"], ad=p["ad"], sanatcilar=p["sanatcilar"])
                     bulunan += 1
                     break
+            else:
+                eksik.append(x)
+        if eksik:                       # Spotify's search lags behind a new release by days: the artist's page has it
+            bulunan += _sanatci_sayfasindan(spotify, album, eksik, yayin)
+    return bulunan
+
+
+def _sanatci_sayfasindan(spotify, album, eksik, yayin):
+    """the tracks the search did not find, taken from the album on the artist's own Spotify page -- the artist known
+    from one of your tracks already found (never a namesake picked by name)"""
+    sanatci = album["sanatci"].casefold()
+    bilinen = [r["spotify_uri"] for r in yayin.values() if r.get("spotify_uri")
+               and sanatci in {s.casefold() for s in r.get("sanatcilar") or []}]
+    if not bilinen:
+        return 0
+    try:
+        t = spotify.istek("GET", f"/tracks/{bilinen[-1].rsplit(':', 1)[-1]}")
+        sid = next((a["id"] for a in t.get("artists") or [] if (a.get("name") or "").casefold() == sanatci), None)
+        if not sid:
+            return 0
+        j = spotify.istek("GET", f"/artists/{sid}/albums", params={"include_groups": "album,single", "limit": 10})
+        aid = next((a["id"] for a in j.get("items") or [] if (a.get("name") or "").casefold() == album["ad"].casefold()), None)
+        if not aid:
+            return 0
+        parcalar = {(p.get("ad") or "").casefold(): p for p in spotify.album_parcalari(spotify.istek("GET", f"/albums/{aid}"))}
+    except spotify.SpotifyHata:
+        return 0
+    bulunan = 0
+    for x in eksik:
+        p = parcalar.get((x.get("baslik") or "").casefold())
+        if p:
+            liste.yayin_guncelle(x["no"], spotify=p["uri"], ad=p["ad"], sanatcilar=p["sanatcilar"])
+            bulunan += 1
     return bulunan
 
 
@@ -454,28 +494,28 @@ def _pythonw():
     return w if w.exists() else p
 
 
-def zamanlayici_kur():
+def zamanlayici_kur(gorev=GOREV, komut_adi="otomatik", dakika=5):
     """every hour, no window (pythonw); each run does nothing before the set hour or once the day's album is done"""
     if sys.platform != "win32":
         raise RuntimeError("zamanlayıcı yalnızca Windows'ta (Görev Zamanlayıcı)")
-    komut = f'"{_pythonw()}" "{ayarlar.KOK / "ambient" / "__main__.py"}" otomatik --zamanli'
-    r = subprocess.run(["schtasks", "/Create", "/F", "/SC", "HOURLY", "/MO", "1", "/ST", "00:05", "/TN", GOREV, "/TR", komut],
+    komut = f'"{_pythonw()}" "{ayarlar.KOK / "ambient" / "__main__.py"}" {komut_adi} --zamanli'
+    r = subprocess.run(["schtasks", "/Create", "/F", "/SC", "HOURLY", "/MO", "1", "/ST", f"00:{dakika:02d}", "/TN", gorev, "/TR", komut],
                        capture_output=True, text=True, errors="replace")
     if r.returncode != 0:
         raise RuntimeError((r.stderr or r.stdout).strip() or "görev oluşturulamadı")
-    return zamanlayici_durum()
+    return zamanlayici_durum(gorev)
 
 
-def zamanlayici_kaldir():
+def zamanlayici_kaldir(gorev=GOREV):
     if sys.platform == "win32":
-        subprocess.run(["schtasks", "/Delete", "/F", "/TN", GOREV], capture_output=True, text=True)
-    return zamanlayici_durum()
+        subprocess.run(["schtasks", "/Delete", "/F", "/TN", gorev], capture_output=True, text=True)
+    return zamanlayici_durum(gorev)
 
 
-def zamanlayici_durum():
+def zamanlayici_durum(gorev=GOREV):
     if sys.platform != "win32":
         return {"var": False, "destek": False}
-    r = subprocess.run(["schtasks", "/Query", "/TN", GOREV, "/FO", "LIST", "/V"], capture_output=True, text=True,
+    r = subprocess.run(["schtasks", "/Query", "/TN", gorev, "/FO", "LIST", "/V"], capture_output=True, text=True,
                        errors="replace")
     if r.returncode != 0:
         return {"var": False, "destek": True}
@@ -498,7 +538,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.plan:
         ay = ayar_oku()
-        for gun, k in profil.sonraki_tarihler(durum_oku()["albumler"], aktifler(ay), datetime.date.today(), ay["aralik"]):
+        for gun, k in profil.sonraki_tarihler(rn_albumleri(), aktifler(ay), datetime.date.today(), ay["aralik"]):
             print(gun, profil.PROFILLER[k]["ad"], ay["profiller"][k]["sanatci"])
         return 0
     try:

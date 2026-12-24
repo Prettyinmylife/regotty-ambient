@@ -583,7 +583,8 @@ class Secim:
       - "kisa_hedef": with a length to reach (`kalan_sure_ms`, the time the picks should add up to), a track shorter
         than the time still wanted for each slot left -- so the longer ones go in first and the target is met when
         the slots are full;
-      - "kullanildi": already in one of your other playlists (`kullanilmis`).
+      - "kullanildi": already in one of your other playlists (`kullanilmis`) -- the Studio never eases this one: a
+        track used once is not used again (`yedekten_doldur(tekrar=False)`).
     The same input in the same order always gives the same picks."""
 
     GEVSEK_SIRA = ("sanatci", "kisa_hedef", "kullanildi")
@@ -953,12 +954,14 @@ def studio_yaz(v):
     gecici.replace(f)
 
 
-def liste_kaydet(kimlik, ad, tema, link, taninmis):
-    """a playlist built in your account: its well-known tracks are kept out of the next ones while new ones last"""
+def liste_kaydet(kimlik, ad, tema, link, taninmis, kendi=()):
+    """a playlist built in your account: none of its tracks goes in another one -- its well-known tracks are not
+    picked again, and your own tracks in it leave the Studio's list for the ones not used yet"""
     v = studio_oku()
     v["listeler"] = [x for x in v["listeler"] if x.get("id") != kimlik] + [{
         "id": kimlik, "ad": ad, "tema": tema, "link": link, "tarih": _simdi(),
-        "taninmis": [u for u in (uri_normalize(x) for x in taninmis) if u]}]
+        "taninmis": [u for u in (uri_normalize(x) for x in taninmis) if u],
+        "kendi": [u for u in (uri_normalize(x) for x in kendi) if u]}]
     studio_yaz(v)
     return v
 
@@ -966,6 +969,15 @@ def liste_kaydet(kimlik, ad, tema, link, taninmis):
 def kullanilmis_uriler():
     """every well-known track in a playlist the Studio built -> {uri: in how many}"""
     return Counter(u for x in studio_oku()["listeler"] for u in set(x.get("taninmis") or []))
+
+
+def kullanilmis_kendi():
+    """your own tracks already in a playlist the Studio built -> {uri: [the playlists' names]}"""
+    out = {}
+    for x in studio_oku()["listeler"]:
+        for u in dict.fromkeys(x.get("kendi") or []):
+            out.setdefault(u, []).append(x.get("ad") or "adsız liste")
+    return out
 
 
 def engelle(sanatci, kaldir=False):
@@ -1057,6 +1069,15 @@ def kendi_yayinda(teslimler):
                         "sure_ms": int((t.get("sure") or 0) * 1000), "tarz": t.get("tarz"), "doga": t.get("doga"),
                         "profil": t.get("profil")})
     return out
+
+
+def kendi_bekleyen(teslimler):
+    """the tracks sent to a distributor (RouteNote, DistroKid) that have no Spotify link yet: shown in Playlist Studio as
+    on their way, never put in a playlist"""
+    return [{"no": t["no"], "ad": t.get("spotifyAd") or t.get("baslik"), "sanatcilar": [t["sanatci"]] if t.get("sanatci") else [],
+             "sure_ms": int((t.get("sure") or 0) * 1000), "tarz": t.get("tarz"), "doga": t.get("doga"), "profil": t.get("profil"),
+             "tarih": t["tarihler"].get("dagitimciya_yuklendi")}
+            for t in yayin_birlestir(teslimler) if t["durum"] == "dagitimciya_yuklendi"]
 
 
 def haftalik_yukleme(teslimler, gun=7, simdi=None):

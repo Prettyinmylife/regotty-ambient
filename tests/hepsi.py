@@ -1,6 +1,7 @@
 """Every test, no pytest needed:  python tests/hepsi.py
 (test_desenler: the melody writers; test_liste: Playlist Studio without Spotify; test_spotify: the Spotify client with
-requests mocked; test_sunucu: the page's server over HTTP in temp folders). No real Spotify call, no audio library."""
+requests mocked; test_sunucu: the page's server over HTTP in temp folders; test_distrokid: the DistroKid line, its driver
+in a headless Chrome against a stand-in form). No real Spotify or DistroKid call, no audio library."""
 import importlib
 import sys
 import time
@@ -12,7 +13,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "ambient"))
 
 gecen, kalan = 0, []
-for ad in ("test_desenler", "test_liste", "test_spotify", "test_sunucu", "test_otoyayin"):
+for ad in ("test_desenler", "test_liste", "test_spotify", "test_sunucu", "test_otoyayin", "test_distrokid"):
     m = importlib.import_module(ad)
     for t in sorted(k for k in dir(m) if k.startswith("test_") and callable(getattr(m, k))):
         bas = time.time()

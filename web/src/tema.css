@@ -1,3 +1,9 @@
+/* Inter, from this folder: the page needs no internet and looks the same on its own and inside Reborn */
+@font-face { font-family: 'Inter'; font-style: normal; font-weight: 100 900; font-display: swap; src: url('./yazi/inter-latin-wght-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Inter'; font-style: normal; font-weight: 100 900; font-display: swap; src: url('./yazi/inter-latin-ext-wght-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+
 /* The page's look: dark first (it is used at night), glass cards on a deep blue-black with two faint glows, one quiet
    accent (moonlight indigo). Text contrast on the cards: --yazi 15:1, --soluk 7:1, --cok-soluk 4.9:1 (WCAG AA). */
 :root {
@@ -150,3 +156,43 @@ input[type='range'].kaydirici::-moz-range-thumb { width: 14px; height: 14px; bor
   .canli-dalga span { transform: scaleY(0.6); }
   * { scroll-behavior: auto !important; }
 }
+
+/* inside Reborn: its ground, its one warm colour, no glow of its own (gomulu.ts) */
+html.gomulu {
+  --zemin: #0c0b0d;
+  --zemin-2: #110f12;
+  --cam: #110f12;
+  --cam-guclu: #18161a;
+  --kenar: rgba(255, 244, 236, 0.075);
+  --kenar-guclu: rgba(255, 244, 236, 0.16);
+  --yazi: #f5f1ec;
+  --soluk: #b9b2ab;
+  --cok-soluk: #8b847d;
+  --vurgu: #ff8152;
+  --vurgu-2: #ffb08f;
+  --vurgu-koyu: #e8693a;
+  --vurgu-zemin: rgba(255, 129, 82, 0.13);
+  --vurgu-isik: rgba(255, 129, 82, 0.3);
+  --iyi: #82d6a8;
+}
+html.gomulu .amb-sayfa {
+  --amb-zemin: #18161a;
+  --amb-zemin-alt: #18161a;
+  --amb-menu: #1c191e;
+  --amb-hover: rgba(255, 129, 82, 0.09);
+  --amb-halka: rgba(255, 129, 82, 0.18);
+}
+html.gomulu body { background: var(--zemin); }
+html.gomulu ::selection { background: rgba(255, 129, 82, 0.32); }
+html.gomulu .cam { -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
+html.gomulu .dugme-ana { border-color: transparent; background: #f5efe7; color: #0c0b0d; box-shadow: none; }
+html.gomulu .dugme-ana:hover { border-color: transparent; background: #fff; }
+html.gomulu .rozet-vurgu { border-color: rgba(255, 129, 82, 0.3); }
+html.gomulu .isik-dugum {
+  border-color: rgba(255, 129, 82, 0.4) !important;
+  background: rgba(255, 129, 82, 0.1) !important;
+  box-shadow: none;
+}
+html.gomulu #icerik { max-width: 78rem; padding-top: 2.5rem; padding-bottom: 3.5rem; }
+html.gomulu h1 { font-size: 2rem; letter-spacing: -0.03em; }
+html.gomulu input[type='range'].kaydirici::-webkit-slider-thumb { box-shadow: 0 0 0 4px rgba(255, 129, 82, 0.18); }

@@ -36,12 +36,18 @@ export interface SParca {
   kac?: number;                                   // auto fill from a pool: in how many of the pasted playlists
   explicit?: boolean; tema?: string;              // tema: an own track's playlist theme (its profile's, else its style's)
   profil?: string | null;                         // the automatic release's profile it went out under
+  kullanildi?: string[];                          // an own track: the playlists it is in already (then never again)
 }
+
+/** an own track sent to a distributor that has no Spotify link yet */
+export interface Bekleyen { no: number; ad?: string | null; sanatcilar: string[]; sure_ms: number; profil?: string | null; tema?: string; tarih?: string | null }
 
 /** the playlists built so far and the artists blocked from the auto fill */
 export interface Gecmis {
   listeler: { id: string; ad: string; tema: string; link: string | null; tarih: string; parca: number }[];
   kullanilan: number; engelli: string[];
+  kullanilanUriler?: string[];                    // every well-known track in one of them: never used again
+  kendiKullanilan?: number;                       // your own tracks already in one of them
   sozluSanatcilar?: string[];                     // well-known singers and rappers (lower case): their tracks are sung
 }
 

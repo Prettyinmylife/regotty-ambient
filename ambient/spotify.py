@@ -405,17 +405,14 @@ def _bak(uri):
 def otomatik_havuz(havuz, secim, bakis_siniri=None, isci=BAKIS_ISCI):
     """fills `secim` from a pool, best first (liste.havuz_sirala): each track looked up (its artist and length; once a
     session; a few at once, there being no call for many tracks any more) and tried in the pool's order until it is
-    full; the tracks already in your other playlists only when the new ones run out -> the number looked at.
+    full; a track already in one of your playlists is never taken -> the number looked at.
     A sign-in or rate-limit error stops it after the ones before it are tried"""
     sinir = bakis_siniri or secim.adet * 2 + 40
     yeni = [h for h in havuz if not secim.kullanilmis_mi(h["uri"])]
-    eski = [h for h in havuz if secim.kullanilmis_mi(h["uri"])]
+    secim._atlanan["kullanildi"] += len(havuz) - len(yeni)
     bakilan = _havuz_gecis(yeni, secim, sinir, isci)
     if not secim.dolu:
-        secim.yedekten_doldur(tekrar=False)                    # the artist cap and the length eased first: no calls
-    if not secim.dolu and eski:
-        secim.tekrar_serbest = True
-        bakilan += _havuz_gecis(eski, secim, max(0, sinir - bakilan) + len(eski), isci)
+        secim.yedekten_doldur(tekrar=False)                    # the artist cap and the length eased: no calls
     return bakilan
 
 

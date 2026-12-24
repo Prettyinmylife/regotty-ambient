@@ -194,17 +194,48 @@ def test_spotify_bul_ve_playlist_turu():
 
         def ara(q, limit=10):
             ad = q.split('track:"')[1].split('"')[0]
-            return [{"uri": f"spotify:track:{int(ad.split()[-1]):022d}", "ad": ad, "sanatcilar": ["Even Hum"]},
+            return [{"uri": "spotify:track:" + "8" * 22, "ad": ad, "sanatcilar": ["Even Hum"], "album": "A Namesake's Album"},
+                    {"uri": f"spotify:track:{int(ad.split()[-1]):022d}", "ad": ad, "sanatcilar": ["Even Hum"], "album": album["ad"].upper()},
                     {"uri": "spotify:track:" + "9" * 22, "ad": ad, "sanatcilar": ["Someone Else"]}]
         with mock.patch.object(spotify, "durum", return_value={"bagli": True}), mock.patch.object(spotify, "ara", side_effect=ara):
             assert otoyayin.spotify_bul(simdi=datetime.datetime.fromisoformat(album["gonderildi"])) == 0   # not a day yet
             sonra = datetime.datetime.fromisoformat(album["gonderildi"]) + datetime.timedelta(days=2)
+            teslim = [{"no": x["no"], "baslik": x["baslik"], "tarz": "Sadece Gürültü / Doğa"} for x in album["plan"]]
+            bekleyen = liste.kendi_bekleyen(teslim)
+            assert len(bekleyen) == 10 and bekleyen[0]["sanatcilar"] == ["Even Hum"] and liste.kendi_yayinda(teslim) == []
             assert otoyayin.spotify_bul(simdi=sonra) == 10
-        teslim = [{"no": x["no"], "baslik": x["baslik"], "tarz": "Sadece Gürültü / Doğa"} for x in album["plan"]]
         kendi = liste.kendi_yayinda(teslim)
+        assert liste.kendi_bekleyen(teslim) == [] and not any("8" * 22 in p["uri"] for p in kendi)     # a namesake's is not yours
         assert len(kendi) == 10 and all(p["profil"] == "gurultu" and liste.parca_tema(p) == "gurultu" for p in kendi)
         assert liste.parca_tema({"tarz": "Derin Uyku", "profil": "ambient"}) == "ambient"   # the profile wins
         assert liste.parca_tema({"tarz": "Derin Uyku"}) == "uyku"
+
+
+def test_spotify_bul_sanatci_sayfasindan():
+    """a new album the search does not show yet is taken from the artist's page"""
+    with ortam() as d:
+        _hazirla(gurultu={"aktif": True, "sanatci": "Even Hum"})
+        with mock.patch.object(otoyayin, "_calistir", Sahte(d)), mock.patch.object(spotify, "durum", return_value={"bagli": False}):
+            otoyayin.calistir(bugun=D0)
+        album = otoyayin.durum_oku()["albumler"][0]
+        ilk = album["plan"][0]
+        liste.yayin_guncelle(ilk["no"], spotify="spotify:track:" + "1" * 22, ad=ilk["baslik"], sanatcilar=["Even Hum"])
+
+        def istek(yontem, yol, params=None, **k):
+            if yol.startswith("/tracks/"):
+                return {"artists": [{"id": "S1", "name": "Even Hum"}]}
+            if yol == "/artists/S1/albums":
+                return {"items": [{"id": "X", "name": "Other"}, {"id": "A1", "name": album["ad"]}]}
+            assert yol == "/albums/A1", yol
+            return {"name": album["ad"], "tracks": {"items": [
+                {"uri": f"spotify:track:{i + 2:022d}", "name": x["baslik"], "artists": [{"name": "Even Hum"}]}
+                for i, x in enumerate(album["plan"])]}}
+        sonra = datetime.datetime.fromisoformat(album["gonderildi"]) + datetime.timedelta(days=2)
+        with mock.patch.object(spotify, "durum", return_value={"bagli": True}), mock.patch.object(spotify, "ara", return_value=[]), \
+                mock.patch.object(spotify, "istek", side_effect=istek):
+            assert otoyayin.spotify_bul(simdi=sonra) == len(album["plan"]) - 1
+        y = liste.yayin_oku()["parcalar"]
+        assert all(y[str(x["no"])].get("spotify_uri") for x in album["plan"])
 
 
 def test_tema_disi():

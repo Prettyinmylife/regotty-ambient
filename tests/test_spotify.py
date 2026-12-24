@@ -446,11 +446,12 @@ def test_otomatik_sozlu_ve_kullanilmis():
         assert [p["uri"] for p in secim.secilen] == [u(1), u(4)] and secim.atlanan["sozlu"] == 2
     with ortam(gecerli_token()) as (s, _):
         havuz = liste.havuz_sirala([[u(1), u(2), u(3), u(4)]])
-        for i in (3, 4, 1):                                                        # new ones first, then a used one
+        for i in (3, 4):                                                           # the new ones; a used one never
             s.ekle("GET", f"/tracks/{i:022d}", Yanit(200, _t(i, f"S{i}")))
         secim = liste.Secim(3, kullanilmis=[u(1), u(2)])
         spotify.otomatik_havuz(havuz, secim)
-        assert [p["uri"] for p in secim.secilen] == [u(3), u(4), u(1)] and secim.yeniden == 1 and s.yanitlar == []
+        assert [p["uri"] for p in secim.secilen] == [u(3), u(4)] and secim.yeniden == 0 and s.yanitlar == []
+        assert secim.atlanan["kullanildi"] == 2
 
 
 if __name__ == "__main__":

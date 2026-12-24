@@ -5,7 +5,7 @@ import {
   ListPlus, Users, Ban, Shapes, Mountain, Aperture,
 } from 'lucide-react';
 import { useVeri } from '../baglam';
-import type { Gecmis, Ihlal, Istatistik, PListe, SParca, Sandvic } from '../ortak/api';
+import type { Bekleyen, Gecmis, Ihlal, Istatistik, PListe, SParca, Sandvic } from '../ortak/api';
 import { api, sureYaz, yerel, yerelYaz } from '../ortak/api';
 import { BosDurum, Kart } from '../ortak/bilesenler';
 import { KURAL_METNI } from '../ortak/veri';
@@ -125,7 +125,8 @@ export function Studio() {
         </div>
         <p className="text-xs soluk px-1">
           Her tür ayrı bir liste: tanınmış şarkıları, havuzu, uzunluğu, adı ve kapağı ayrı tutulur. Bir listede kullanılan şarkı,
-          yeni şarkı bulundukça öteki listelere konmaz; yeni şarkı kalmayınca yeniden kullanılır.
+          tanınmış ya da senin, bir daha hiçbir listeye konmaz. Liste oluşunca taslak boşalır; sıradaki listeye senin
+          kullanılmamış şarkıların ve yeni tanınmış şarkılar girer.
         </p>
       </div>
       <div role="tabpanel" id="studio-taslak" aria-labelledby={`tur-${tema}`}>
@@ -150,16 +151,32 @@ function Taslak({ tema, onOzet }: { tema: string; onOzet: (t: string, n: number)
   const siraRef = useRef<SParca[] | null>(d.sira);
   siraRef.current = d.sira;
 
-  // own tracks: only the ones that are out (state "yayinda" with a Spotify URI)
+  // own tracks: only the ones that are out (state "yayinda" with a Spotify URI) go in a playlist; the ones sent to
+  // RouteNote / DistroKid that Spotify does not have yet are shown below them, waiting
+  const [bekleyen, setBekleyen] = useState<Bekleyen[]>([]);
+  const [bakiliyor, setBakiliyor] = useState(false);
+  const [kendiSurum, setKendiSurum] = useState(0);                // bumped once a playlist is made: its tracks are used
+  const kendiKoy = useCallback((v: { kendi: SParca[]; bekleyen?: Bekleyen[] }) => {
+    // a track of an automatic-release profile only ever in its own type (sleep / ambient / noise never mix)
+    setKendi([...v.kendi].filter((p) => !p.profil || p.tema === tema)
+      .sort((a, b) => Number(!!a.kullanildi?.length) - Number(!!b.kullanildi?.length) || Number(b.tema === tema) - Number(a.tema === tema)));
+    setBekleyen((v.bekleyen ?? []).filter((p) => p.tema === tema));
+  }, [tema]);
   useEffect(() => {
-    void api<{ kendi: SParca[] }>('/api/ambient/liste/kendi').then((r) => {
-      if (!r.ok) return;
-      // a track of an automatic-release profile only ever in its own type (sleep / ambient / noise never mix)
-      setKendi([...r.veri.kendi].filter((p) => !p.profil || p.tema === tema)
-        .sort((a, b) => Number(b.tema === tema) - Number(a.tema === tema)));
-    });
-  }, [yayin, tema]);
-  const kendiAcik = useCallback((p: SParca) => (p.profil ? true : d.kendiElle[p.uri] ?? (p.tema === tema)), [d.kendiElle, tema]);
+    void api<{ kendi: SParca[]; bekleyen?: Bekleyen[] }>('/api/ambient/liste/kendi').then((r) => { if (r.ok) kendiKoy(r.veri); });
+  }, [yayin, kendiKoy, kendiSurum]);
+  const kendiBul = async () => {
+    setBakiliyor(true);
+    const r = await api<{ kendi: SParca[]; bekleyen: Bekleyen[]; bulunan: number; error?: string }>('/api/ambient/liste/kendi/bul', {});
+    setBakiliyor(false);
+    if (!r.ok) { bildir(r.veri.error ?? 'Spotify\'da aranamadı', 'hata'); return; }
+    kendiKoy(r.veri);
+    bildir(r.veri.bulunan ? `Spotify'da ${r.veri.bulunan} yeni parçan bulundu` : 'Yeni parça yok: bekleyenler Spotify\'da henüz görünmüyor', r.veri.bulunan ? 'iyi' : 'bilgi');
+  };
+  // a track already in one of your playlists is never used again; the others of this type are in
+  const kendiAcik = useCallback((p: SParca) => !p.kullanildi?.length && (p.profil ? true : d.kendiElle[p.uri] ?? (p.tema === tema)),
+    [d.kendiElle, tema]);
+  const kendiYeni = useMemo(() => kendi.filter((p) => !p.kullanildi?.length), [kendi]);
   const kendiAktif = useMemo(() => kendi.filter(kendiAcik), [kendi, kendiAcik]);
 
   // the order: recomputed on every change (locked tracks keep their places)
@@ -197,8 +214,10 @@ function Taslak({ tema, onOzet }: { tema: string; onOzet: (t: string, n: number)
   const kendiUri = useMemo(() => new Set(kendi.map((p) => p.uri)), [kendi]);
 
   const ekle = (yeni: SParca[]) => {
-    const temiz = yeni.filter((p) => !ekli.has(p.uri) && !kendiUri.has(p.uri));
+    const eski = yeni.filter((p) => kullanilan.has(p.uri) && !ekli.has(p.uri));
+    const temiz = yeni.filter((p) => !ekli.has(p.uri) && !kendiUri.has(p.uri) && !kullanilan.has(p.uri));
     if (yeni.some((p) => kendiUri.has(p.uri))) bildir('Kendi parçan tanınmış listesine eklenmez; o sol sütunda', 'bilgi');
+    if (eski.length) bildir(`${eski.length} şarkı daha önce bir listende kullanıldı, eklenmedi`, 'bilgi');
     if (temiz.length) guncelle({ taninmis: [...d.taninmis, ...temiz.map((p) => ({ ...p, tur: 'taninmis' as const, kilitli: false }))] });
     return temiz.length;
   };
@@ -255,6 +274,21 @@ function Taslak({ tema, onOzet }: { tema: string; onOzet: (t: string, n: number)
   const gecmisAl = useCallback(() => {
     void api<Gecmis>('/api/ambient/liste/gecmis').then((r) => { if (r.ok) setGecmis(r.veri); });
   }, []);
+  const kullanilan = useMemo(() => new Set(gecmis?.kullanilanUriler ?? []), [gecmis?.kullanilanUriler]);
+  // a draft still holding tracks of a playlist made already (made before this rule, or in another tab): they go
+  useEffect(() => {
+    if (!kullanilan.size) return;
+    const n = d.taninmis.filter((p) => kullanilan.has(p.uri)).length;
+    if (!n) return;
+    setD((x) => ({ ...x, taninmis: x.taninmis.filter((p) => !kullanilan.has(p.uri)), sira: null }));
+    bildir(`Taslaktan daha önce bir listende kullanılmış ${n} şarkı çıkarıldı`, 'bilgi');
+  }, [kullanilan]);                                                               // eslint-disable-line react-hooks/exhaustive-deps
+  // a playlist made: the draft starts again empty (the name, cover and settings stay), its tracks are used
+  const yeniTaslak = () => {
+    setD((x) => ({ ...x, taninmis: [], sira: null, tohum: yeniTohum(), kapakTohum: yeniTohum(), ad: '', aciklama: '', kendiElle: {} }));
+    setKendiSurum((n) => n + 1);
+    gecmisAl();
+  };
   useEffect(() => { gecmisAl(); }, [gecmisAl]);
   const engelle = async (sanatci: string, kaldir = false) => {
     const r = await api<{ engelli: string[] }>('/api/ambient/liste/engelle', { sanatci, kaldir });
@@ -404,7 +438,7 @@ function Taslak({ tema, onOzet }: { tema: string; onOzet: (t: string, n: number)
       bildir(`${uris.length} parça kopyalandı: Spotify masaüstünde yeni bir listeye yapıştır (Ctrl+V)`, 'iyi');
       setKopyaMetni(null);
       const r = await api<Gecmis>('/api/ambient/liste/kaydet', { ad: d.ad.trim(), tema, uris });
-      if (r.ok) setGecmis(r.veri);
+      if (r.ok) { setGecmis(r.veri); yeniTaslak(); }
     } catch {
       setKopyaMetni(metin);                                                 // no clipboard: select it by hand
     }
@@ -419,8 +453,8 @@ function Taslak({ tema, onOzet }: { tema: string; onOzet: (t: string, n: number)
       setSonuc({ link: r.veri.link, kapak: r.veri.kapak });
       const liste = yerel<{ ad: string; link: string; tarih: number }[]>('ambient.listeler', []);
       yerelYaz('ambient.listeler', [{ ad: d.ad.trim(), link: r.veri.link, tarih: Date.now() }, ...liste].slice(0, 30));
-      bildir(`"${d.ad.trim()}" Spotify hesabında oluşturuldu (${r.veri.eklenen} parça)`, 'iyi');
-      gecmisAl();
+      bildir(`"${d.ad.trim()}" Spotify hesabında oluşturuldu (${r.veri.eklenen} parça). Taslak boşaltıldı: sıradaki listeye kullanılmamış şarkılar girer`, 'iyi');
+      yeniTaslak();
     } else {
       setSonuc({ hata: r.veri.error ?? 'Gönderilemedi', limit: r.veri.limit || r.durum === 403 });
       if (r.veri.girisGerekli) bildir('Önce Ayarlar\'dan Spotify\'a bağlan', 'hata');
@@ -660,7 +694,7 @@ function Taslak({ tema, onOzet }: { tema: string; onOzet: (t: string, n: number)
           <div className="flex flex-col gap-2 border-t border-white/5 pt-3 text-[11px] soluk">
             {gecmis.listeler.length > 0 && (
               <p>
-                Daha önce kurulan {gecmis.listeler.length} listede {gecmis.kullanilan} tanınmış şarkı kullanıldı; yeni şarkı bulundukça bunlar tekrar konmaz.{' '}
+                Daha önce kurulan {gecmis.listeler.length} listede {gecmis.kullanilan} tanınmış şarkı{gecmis.kendiKullanilan ? ` ve ${gecmis.kendiKullanilan} şarkın` : ''} kullanıldı; bunlar bir daha hiçbir listeye konmaz.{' '}
                 {gecmis.listeler.slice(-3).map((l, i) => (
                   <span key={l.id}>{i ? ', ' : ''}{l.link ? <a className="vurgu underline underline-offset-2" href={l.link} target="_blank" rel="noreferrer">{l.ad}</a> : l.ad}</span>
                 ))}
@@ -684,8 +718,13 @@ function Taslak({ tema, onOzet }: { tema: string; onOzet: (t: string, n: number)
       <div className="grid lg:grid-cols-2 xl:grid-cols-[0.85fr_1fr_1.25fr] gap-5 items-start">
         {/* own tracks */}
         <Kart baslik="Kendi parçaların" ikon={<Disc3 size={15} />} id="kendi" govdeSinif="p-2"
-          sag={<span className="rozet">{kendiAktif.length}/{kendi.length}</span>}>
-          {kendi.length === 0 ? (
+          sag={<span className="rozet" title="Bu listeye girecek / henüz kullanılmamış">{kendiAktif.length}/{kendiYeni.length}</span>}>
+          {kendi.length > 0 && kendiYeni.length === 0 ? (
+            <p className="text-xs soluk px-3 py-2">Bu türdeki parçalarının hepsi bir listende kullanıldı; yeni parçaların Spotify'a çıkınca buraya gelir.</p>
+          ) : null}
+          {kendi.length === 0 && bekleyen.length > 0 ? (
+            <p className="text-xs soluk px-3 py-2">Bu türde Spotify'da görünen parçan henüz yok; gönderilenler aşağıda bekliyor.</p>
+          ) : kendi.length === 0 ? (
             <BosDurum ikon={<Rocket size={18} />} baslik="Yayında parçan yok"
               aciklama="Yalnızca Spotify'da yayında olan (linki yapıştırılmış) parçalar listeye girer."
               eylem={<button className="dugme" onClick={() => git('yayin')}>Yayın sekmesi</button>} />
@@ -693,21 +732,41 @@ function Taslak({ tema, onOzet }: { tema: string; onOzet: (t: string, n: number)
             <ul className="flex flex-col max-h-[460px] overflow-y-auto">
               {kendi.map((p) => {
                 const ac = kendiAcik(p);
+                const eski = !!p.kullanildi?.length;
                 return (
-                  <li key={p.uri}>
-                    <label className="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-white/[0.03] cursor-pointer">
-                      <input type="checkbox" checked={ac} className="accent-[var(--vurgu-koyu)] w-4 h-4"
+                  <li key={p.uri} title={eski ? `Kullanıldı: ${p.kullanildi!.join(', ')}` : undefined}>
+                    <label className={`flex items-center gap-3 px-3 py-2 rounded-xl ${eski ? 'opacity-50' : 'hover:bg-white/[0.03] cursor-pointer'}`}>
+                      <input type="checkbox" checked={ac} disabled={eski} className="accent-[var(--vurgu-koyu)] w-4 h-4"
                         onChange={() => guncelle({ kendiElle: { ...d.kendiElle, [p.uri]: !ac } })} />
                       <span className={`isik-nokta shrink-0 ${ac ? '' : 'opacity-25'}`} aria-hidden />
                       <span className="min-w-0 flex-1">
                         <span className={`block text-sm truncate ${ac ? '' : 'soluk'}`}>{p.ad}</span>
-                        <span className="block text-xs cok-soluk truncate">{sanatciYaz(p)}{p.sure_ms ? ` · ${sureYaz(p.sure_ms / 1000)}` : ''}{p.tema && p.tema !== tema ? ` · ${TEMA_AD[p.tema] ?? p.tema}` : ''}</span>
+                        <span className="block text-xs cok-soluk truncate">{sanatciYaz(p)}{p.sure_ms ? ` · ${sureYaz(p.sure_ms / 1000)}` : ''}{p.tema && p.tema !== tema ? ` · ${TEMA_AD[p.tema] ?? p.tema}` : ''}{eski ? ` · kullanıldı: ${p.kullanildi![0]}${p.kullanildi!.length > 1 ? ` +${p.kullanildi!.length - 1}` : ''}` : ''}</span>
                       </span>
                     </label>
                   </li>
                 );
               })}
             </ul>
+          )}
+          {bekleyen.length > 0 && (
+            <div className="flex flex-col gap-1 mt-2 pt-2 border-t border-white/[0.06]">
+              <div className="flex items-center gap-2 px-3">
+                <span className="text-xs font-medium flex-1">Gönderildi, Spotify'da bekleniyor <span className="cok-soluk font-normal">· {bekleyen.length}</span></span>
+                <button className="dugme dugme-kucuk" onClick={() => void kendiBul()} disabled={bakiliyor}>
+                  {bakiliyor ? <Loader2 size={12} className="animate-spin" aria-hidden /> : <RefreshCcw size={12} aria-hidden />} Spotify'da ara
+                </button>
+              </div>
+              <ul className="flex flex-col max-h-[280px] overflow-y-auto">
+                {bekleyen.map((p) => (
+                  <li key={p.no} className="px-3 py-1.5 opacity-70">
+                    <span className="block text-sm truncate soluk">{p.ad}</span>
+                    <span className="block text-xs cok-soluk truncate">{p.sanatcilar.join(', ')}{p.sure_ms ? ` · ${sureYaz(p.sure_ms / 1000)}` : ''}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="text-[11px] cok-soluk px-3 pb-1">Spotify'da yayına girince listeye katılır; o zamana kadar playlist'e eklenemez.</p>
+            </div>
           )}
         </Kart>
 
